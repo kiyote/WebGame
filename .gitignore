@@ -1,0 +1,12 @@
+**/node_modules/
+**/bin/
+**/obj/
+src/server/wwwroot/
+artifacts/
+**/TestResults/
+test/client/test-results/
+test/client/playwright-report/
+test/client/playwright/.cache/
+.vs/
+*.user
+*.suo

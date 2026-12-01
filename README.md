@@ -1,0 +1,203 @@
+# WebGame
+
+A minimal PixiJS TypeScript client and ASP.NET Core server. The server uses Kestrel to
+serve the client, a minimal API, and a SignalR hub on the same origin.
+
+## Structure
+
+- `WebGame.slnx`: C# solution.
+- `Directory.Build.props`: shared .NET target framework, nullable, and implicit-using settings.
+- `Directory.Packages.props`: centrally managed NuGet package versions.
+- `src/client`: WebGame.Client (npm package `webgame.client`).
+  - `src`: TypeScript source.
+  - `public`: HTML and CSS.
+- `src/server`: WebGame.Server, targeting .NET 11.
+  - `wwwroot`: generated client output; do not edit or commit.
+- `test/server`: WebGame.Server.Tests, an NUnit test library in the C# solution.
+- `test/client`: WebGame.Client browser tests (npm package `webgame.client.tests`).
+  - `e2e`: Playwright tests written in TypeScript.
+
+Declare or update NuGet versions in `Directory.Packages.props`. Individual C#
+projects use versionless `PackageReference` entries.
+
+Projects under the workspace root inherit shared .NET build settings from
+`Directory.Build.props` unless they explicitly override them.
+
+The client renders a responsive canvas with PixiJS 8 and uses `@pixi/ui` 2 for
+UI controls. Its starter screen includes a button to establish a SignalR
+connection to the server. Connection status is also mirrored in an accessible
+HTML live region; renderer
+initialization errors are displayed in HTML if the canvas cannot start.
+
+TypeScript checks types without emitting JavaScript, and esbuild bundles the
+client and its npm dependencies into a browser ES module. Both are build-only
+tools; no Node.js runtime or npm packages need to be deployed with the server.
+There is no frontend framework, separate development server, CDN dependency, or
+polyfill. The client targets current browsers (`ESNext`) with WebGL or WebGPU;
+broad compatibility is intentionally not supported.
+
+Strict checking remains enabled for application code. `skipLibCheck` skips
+dependency declaration checks because PixiJS 8.23.0 has a bitmap-font declaration
+incompatible with `exactOptionalPropertyTypes`.
+
+## Prerequisites
+
+- .NET 11 SDK.
+- Node.js 24 LTS (or newer supported LTS) and npm.
+
+## Run locally
+
+From the workspace root:
+
+```powershell
+npm --prefix src\client ci
+npm --prefix src\client run build
+dotnet run --project src\server --launch-profile http
+```
+
+Open <http://localhost:5000> and select **Connect**. The status changes to
+**Connected to WebGame.Server.** only after the SignalR connection and handshake
+succeed. The button is disabled while connecting and while connected. If the
+connection fails or closes, the button becomes **Reconnect**.
+
+Reconnection is manual; the client does not retry automatically. A dropped
+connection can take about 30 seconds to be detected if the network disappears
+without closing the underlying connection (SignalR's default server timeout).
+
+The hub endpoint is `/hubs/game`. It uses SignalR's default JSON protocol and
+transport negotiation, normally WebSockets. The server-side hub is provided by
+the ASP.NET Core shared framework; the client uses `@microsoft/signalr`.
+Add future realtime game methods and events to this hub. When deploying behind
+a reverse proxy, enable WebSocket forwarding.
+
+`GET /api/health` remains available for HTTP health checks and returns
+`{"status":"ok"}`; it is not used as the UI connection status.
+
+Builds are deliberately explicit: `dotnet build`, `dotnet run`, and
+`dotnet publish` do not invoke npm. Build the client first so its output is
+available to the server and included in publishing.
+
+To rebuild the browser bundle as you edit, run this in another terminal after the
+initial client build:
+
+```powershell
+npm --prefix src\client run watch
+```
+
+Refresh the browser after changes. The esbuild watcher does not type-check;
+`npm --prefix src\client run build` performs type-checking before bundling.
+Re-run the client build after editing HTML or CSS; the watcher only rebuilds the
+JavaScript bundle. For C# hot reload, use
+`dotnet watch --project src\server run --launch-profile http` instead of
+`dotnet run`.
+
+To build the solution:
+
+```powershell
+npm --prefix src\client run build
+dotnet build WebGame.slnx
+```
+
+The generated launch settings also offer an `https` profile. Trust the local
+development certificate with `dotnet dev-certs https --trust` before using it.
+
+## Tests
+
+Tests live alongside `src`, not inside the production projects. The client test
+project has its own npm manifest and lockfile, so browser-testing dependencies
+are separate from the application build.
+
+### Server: NUnit
+
+Run from the workspace root:
+
+```powershell
+dotnet test WebGame.slnx --artifacts-path artifacts\test-server
+```
+
+`WebGame.Server.Tests` uses NUnit and the VSTest adapter. Its starter integration
+tests exercise the health endpoint and SignalR negotiation through
+`WebApplicationFactory`. They run in-process without opening a listening port
+or requiring a client build. Add future C# unit and integration tests here.
+
+The server uses an explicit public `Program` class and static `Main` method,
+not top-level statements. The test host uses `WebApplicationFactory<Program>`.
+The separate artifacts directory avoids locking the output of a running
+development server.
+
+### Client: Playwright
+
+Install dependencies and the matching Chromium browser once:
+
+```powershell
+npm --prefix src\client ci
+npm --prefix test\client ci
+npm --prefix test\client exec -- playwright install chromium
+```
+
+On Linux, browser system libraries may also be needed. From `test/client`, run
+`npx playwright install --with-deps chromium` when preparing that machine.
+
+Run from the workspace root:
+
+```powershell
+npm --prefix test\client test
+```
+
+This type-checks the test code, builds the application client, and starts an
+isolated Kestrel server at `http://127.0.0.1:51847` with build output under
+`artifacts/test-client`. Playwright stops that server when the run finishes.
+It never reuses or stops the development server on port 5000; the test port must
+be free. The client build still updates the shared generated `wwwroot` files.
+
+The starter tests exercise initial connection, failed connection/retry, and
+connection loss/reconnection in real Chromium browser contexts. Each test has
+its own context, and successful handshakes reach the live test server. Chromium
+uses software WebGL so the tests do not require a physical GPU. The suite uses
+one worker to avoid software-rendering contention.
+
+Prefer role/label locators and user-visible outcomes. Pixi buttons live inside
+the canvas rather than the DOM, so the existing canvas button position is
+centralized in a helper for the fixed test viewport. Keep that helper aligned
+with layout changes.
+
+For interactive debugging or the last HTML report:
+
+```powershell
+npm --prefix test\client run test:ui
+npm --prefix test\client run test:report
+```
+
+Failure screenshots and traces appear in `test/client/test-results`, and the
+HTML report appears in `test/client/playwright-report`; both are ignored by Git.
+The Playwright VS Code extension can also discover and run these tests. The C#
+Dev Kit extension can discover the NUnit tests.
+
+Playwright is the only client test runner for now. Add a unit-test runner such
+as Vitest when standalone game logic warrants fast tests without a browser;
+avoid mocking PixiJS just to test canvas rendering or SignalR integration.
+
+## Publish for Linux
+
+After restoring npm dependencies, run from the workspace root:
+
+```powershell
+npm --prefix src\client run build
+dotnet publish src\server\WebGame.Server.csproj -c Release -r linux-x64 --self-contained false -o artifacts\linux-x64
+```
+
+Choose the runtime identifier at publish time; use `linux-arm64` for ARM64 or
+`linux-musl-x64` for an x64 musl-based distribution such as Alpine. No Linux
+architecture is hard-coded in the project.
+
+Copy the entire publish directory to the Linux host, which must have the
+matching .NET 11 ASP.NET Core Runtime installed. From that directory, run:
+
+```sh
+chmod +x WebGame.Server
+./WebGame.Server --urls http://0.0.0.0:8080
+```
+
+This is a framework-dependent Linux console executable, not a self-contained
+deployment or Native AOT binary. Kestrel serves the published client files and
+API. Configure production HTTPS at a reverse proxy or explicitly in Kestrel.

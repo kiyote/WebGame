@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/server/">
+    <Project Path="src/server/WebGame.Server.csproj" />
+  </Folder>
+  <Folder Name="/test/" />
+  <Folder Name="/test/server/">
+    <Project Path="test/server/WebGame.Server.Tests.csproj" />
+  </Folder>
+</Solution>

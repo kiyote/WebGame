@@ -1,0 +1,19 @@
+{
+  "name": "webgame.client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && esbuild src/main.ts --bundle --format=esm --target=esnext --outdir=../server/wwwroot/js && node --input-type=module -e \"import { cpSync } from 'node:fs'; cpSync('public', '../server/wwwroot', { recursive: true });\"",
+    "watch": "esbuild src/main.ts --bundle --format=esm --target=esnext --outdir=../server/wwwroot/js --watch"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^11.0.0",
+    "@pixi/ui": "^2.4.1",
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
