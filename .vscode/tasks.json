@@ -1,0 +1,46 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "webgame: build client",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "--prefix",
+        "src/client",
+        "run",
+        "build"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "webgame: build server",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "src/server/WebGame.Server.csproj"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "webgame: build",
+      "dependsOn": [
+        "webgame: build client",
+        "webgame: build server"
+      ],
+      "dependsOrder": "sequence",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

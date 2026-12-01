@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "WebGame: Build and launch",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "webgame: build",
+      "program": "${workspaceFolder}/src/server/bin/Debug/net11.0/WebGame.Server.dll",
+      "args": [
+        "--urls",
+        "http://localhost:5000"
+      ],
+      "cwd": "${workspaceFolder}/src/server",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "console": "internalConsole",
+      "stopAtEntry": false,
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https?://\\S+)"
+      }
+    }
+  ]
+}

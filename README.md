@@ -49,11 +49,18 @@ incompatible with `exactOptionalPropertyTypes`.
 
 From the workspace root:
 
-```powershell
-npm --prefix src\client ci
-npm --prefix src\client run build
-dotnet run --project src\server --launch-profile http
+```sh
+npm --prefix src/client ci
+npm --prefix src/client run build
+dotnet run --project src/server --launch-profile http
 ```
+
+These commands use forward-slash paths and work in PowerShell, Bash, and
+other POSIX-compatible shells.
+
+In VS Code, install the C# extension, then press **F5** and choose
+**WebGame: Build and launch**. It builds the client and server, starts the
+debugger, and opens the app in your browser when the server is ready.
 
 Open <http://localhost:5000> and select **Connect**. The status changes to
 **Connected to WebGame.Server.** only after the SignalR connection and handshake
@@ -80,21 +87,21 @@ available to the server and included in publishing.
 To rebuild the browser bundle as you edit, run this in another terminal after the
 initial client build:
 
-```powershell
-npm --prefix src\client run watch
+```sh
+npm --prefix src/client run watch
 ```
 
 Refresh the browser after changes. The esbuild watcher does not type-check;
-`npm --prefix src\client run build` performs type-checking before bundling.
+`npm --prefix src/client run build` performs type-checking before bundling.
 Re-run the client build after editing HTML or CSS; the watcher only rebuilds the
 JavaScript bundle. For C# hot reload, use
-`dotnet watch --project src\server run --launch-profile http` instead of
+`dotnet watch --project src/server run --launch-profile http` instead of
 `dotnet run`.
 
 To build the solution:
 
-```powershell
-npm --prefix src\client run build
+```sh
+npm --prefix src/client run build
 dotnet build WebGame.slnx
 ```
 
@@ -111,8 +118,8 @@ are separate from the application build.
 
 Run from the workspace root:
 
-```powershell
-dotnet test WebGame.slnx --artifacts-path artifacts\test-server
+```sh
+dotnet test WebGame.slnx --artifacts-path artifacts/test-server
 ```
 
 `WebGame.Server.Tests` uses NUnit and the VSTest adapter. Its starter integration
@@ -129,10 +136,10 @@ development server.
 
 Install dependencies and the matching Chromium browser once:
 
-```powershell
-npm --prefix src\client ci
-npm --prefix test\client ci
-npm --prefix test\client exec -- playwright install chromium
+```sh
+npm --prefix src/client ci
+npm --prefix test/client ci
+npm --prefix test/client exec -- playwright install chromium
 ```
 
 On Linux, browser system libraries may also be needed. From `test/client`, run
@@ -140,8 +147,8 @@ On Linux, browser system libraries may also be needed. From `test/client`, run
 
 Run from the workspace root:
 
-```powershell
-npm --prefix test\client test
+```sh
+npm --prefix test/client test
 ```
 
 This type-checks the test code, builds the application client, and starts an
@@ -163,9 +170,9 @@ with layout changes.
 
 For interactive debugging or the last HTML report:
 
-```powershell
-npm --prefix test\client run test:ui
-npm --prefix test\client run test:report
+```sh
+npm --prefix test/client run test:ui
+npm --prefix test/client run test:report
 ```
 
 Failure screenshots and traces appear in `test/client/test-results`, and the
@@ -181,9 +188,9 @@ avoid mocking PixiJS just to test canvas rendering or SignalR integration.
 
 After restoring npm dependencies, run from the workspace root:
 
-```powershell
-npm --prefix src\client run build
-dotnet publish src\server\WebGame.Server.csproj -c Release -r linux-x64 --self-contained false -o artifacts\linux-x64
+```sh
+npm --prefix src/client run build
+dotnet publish src/server/WebGame.Server.csproj -c Release -r linux-x64 --self-contained false -o artifacts/linux-x64
 ```
 
 Choose the runtime identifier at publish time; use `linux-arm64` for ARM64 or
