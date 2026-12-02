@@ -2,4 +2,8 @@
   <PropertyGroup>
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WebGame.Server.Tests" />
+  </ItemGroup>
 </Project>

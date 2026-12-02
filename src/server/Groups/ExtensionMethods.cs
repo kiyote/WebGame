@@ -1,6 +1,6 @@
 namespace WebGame.Server.Groups;
 
-public static class ExtensionMethods {
+internal static class ExtensionMethods {
 
 	public static IServiceCollection AddGroups(
 		this IServiceCollection services

@@ -3,7 +3,7 @@ using WebGame.Server.Hubs;
 
 namespace WebGame.Server.Groups;
 
-public sealed class SystemNotificationGroup : ISystemNotificationGroup {
+internal sealed class SystemNotificationGroup : ISystemNotificationGroup {
 	private const string GroupName = "SystemNotification";
 	private readonly IHubContext<AppHub> _hub;
 	private readonly ILogger<SystemNotificationGroup> _logger;
@@ -17,19 +17,21 @@ public sealed class SystemNotificationGroup : ISystemNotificationGroup {
 	}
 
 	public async Task JoinGroupAsync(
-		string connectionId
+		string connectionId,
+		string userName
 	) {
-		_logger.ClientJoined( connectionId );
+		_logger.ClientJoined( connectionId, userName );
 		await _hub.Groups.AddToGroupAsync( connectionId, GroupName );
-		await _hub.Clients.GroupExcept( GroupName, [ connectionId ] ).SendAsync( "ClientConnected", connectionId );
+		await _hub.Clients.GroupExcept( GroupName, [ connectionId ] ).SendAsync( "ClientConnected", connectionId, userName );
 	}
 
 	public async Task LeaveGroupAsync(
-		string connectionId
+		string connectionId,
+		string userName
 	) {
 		await _hub.Groups.RemoveFromGroupAsync( connectionId, GroupName );
-		_logger.ClientLeft( connectionId );
-		await _hub.Clients.Group( GroupName ).SendAsync( "ClientDisconnected", connectionId );
+		_logger.ClientLeft( connectionId, userName );
+		await _hub.Clients.Group( GroupName ).SendAsync( "ClientDisconnected", connectionId, userName );
 	}
 
 }

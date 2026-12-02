@@ -34,3 +34,39 @@ canvas {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.login-page {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+}
+
+.login-panel {
+  width: min(24rem, calc(100% - 3rem));
+  padding: 1.5rem;
+}
+
+.login-panel fieldset {
+  display: grid;
+  gap: 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.login-panel input,
+.login-panel button {
+  padding: 0.75rem;
+  border: 1px solid #4b5563;
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.login-panel button {
+  background: #2563eb;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.login-panel [role="alert"] {
+  color: #fca5a5;
+}

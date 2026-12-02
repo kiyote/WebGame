@@ -3,7 +3,7 @@ using WebGame.Server.Groups;
 
 namespace WebGame.Server.Hubs;
 
-public sealed class AppHub : Hub {
+internal sealed class AppHub : Hub {
 
 	private readonly ILogger<AppHub> _logger;
 	private readonly ISystemNotificationGroup _systemNotifications;
@@ -17,14 +17,24 @@ public sealed class AppHub : Hub {
 	}
 
 	public override async Task OnConnectedAsync() {
-		_logger.ClientConnected( Context.ConnectionId );
-		await _systemNotifications.JoinGroupAsync( Context.ConnectionId );
+		string userName = GetUserName();
+		_logger.ClientConnected( Context.ConnectionId, userName );
+		await _systemNotifications.JoinGroupAsync( Context.ConnectionId, userName );
 		await base.OnConnectedAsync();
 	}
 
 	public override async Task OnDisconnectedAsync( Exception? exception ) {
-		_logger.ClientDisconnected( Context.ConnectionId );
-		await _systemNotifications.LeaveGroupAsync( Context.ConnectionId );
+		string userName = GetUserName();
+		_logger.ClientDisconnected( Context.ConnectionId, userName );
+		await _systemNotifications.LeaveGroupAsync( Context.ConnectionId, userName );
 		await base.OnDisconnectedAsync( exception );
+	}
+
+	private string GetUserName() {
+		string? userName = Context.User?.Identity?.Name;
+		if( string.IsNullOrWhiteSpace( userName ) ) {
+			throw new InvalidOperationException( "An authenticated hub connection must include a username." );
+		}
+		return userName;
 	}
 }

@@ -1,8 +1,8 @@
 namespace WebGame.Server.Groups;
 
-public interface ISystemNotificationGroup {
+internal interface ISystemNotificationGroup {
 
-	Task JoinGroupAsync( string connectionId );
+	Task JoinGroupAsync( string connectionId, string userName );
 
-	Task LeaveGroupAsync( string connectionId );
+	Task LeaveGroupAsync( string connectionId, string userName );
 }

@@ -6,9 +6,16 @@ async function clickConnectionButton(page: Page): Promise<void> {
   await page.locator("canvas").click({ position: { x: 480, y: 336 } });
 }
 
-test("does not cache development HTML, JavaScript, or CSS", async ({ request }) => {
+test.beforeEach(async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("test-player");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/");
+});
+
+test("does not cache development HTML, JavaScript, or CSS", async ({ page }) => {
   for (const path of ["/", "/js/main.js", "/styles.css"]) {
-    const response = await request.get(path);
+    const response = await page.request.get(path);
     expect(response.ok()).toBe(true);
     expect(response.headers()["cache-control"]).toBe("no-store");
   }
@@ -131,12 +138,12 @@ test("shows the latest system notification without changing connection status", 
 
   await expect(otherPage.getByRole("status", { name: "Server connection status" }))
     .toHaveText("Connected to WebGame.Server.");
-  await expect(notification).toHaveText(`Client ${negotiation.connectionId} connected.`);
+  await expect(notification).toHaveText(`Client ${negotiation.connectionId} connected as test-player.`);
   await expect(otherPage.getByRole("status", { name: "System notification" }))
     .toHaveText("No system notifications received.");
   await expect(status).toHaveText("Connected to WebGame.Server.");
 
   await otherPage.close();
-  await expect(notification).toHaveText(`Client ${negotiation.connectionId} disconnected.`);
+  await expect(notification).toHaveText(`Client ${negotiation.connectionId} disconnected as test-player.`);
   await expect(status).toHaveText("Connected to WebGame.Server.");
 });

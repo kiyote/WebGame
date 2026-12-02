@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using WebGame.Server.Groups;
 using WebGame.Server.Hubs;
+using WebGame.Server.Services;
 
 namespace WebGame.Server;
 
-public class Program {
+internal static class Program {
 	public static void Main(
 		string[] args
 	) {
@@ -11,13 +14,53 @@ public class Program {
 		_ = builder.Services
 			.AddSignalR();
 		_ = builder.Services
-			.AddGroups();
+			.AddGroups()
+			.AddServices()
+			.AddRazorPages();
+
+		_ = builder.Services
+			.AddAuthentication( CookieAuthenticationDefaults.AuthenticationScheme )
+			.AddCookie( options => {
+				options.LoginPath = "/login";
+				options.Cookie.Name = "WebGame.Auth";
+				options.Cookie.HttpOnly = true;
+				options.Cookie.SameSite = SameSiteMode.Lax;
+				options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+					? CookieSecurePolicy.SameAsRequest
+					: CookieSecurePolicy.Always;
+				if( builder.Environment.IsDevelopment() ) {
+					options.ExpireTimeSpan = TimeSpan.FromHours( 1 );
+				}
+				options.Events.OnValidatePrincipal = context => {
+					if( !builder.Environment.IsDevelopment() ) {
+						context.RejectPrincipal();
+					}
+					return Task.CompletedTask;
+				};
+			} );
+		_ = builder.Services.AddAuthorization();
 
 		WebApplication app = builder.Build();
-		_ = app
+		_ = app.UseAuthentication()
+			.UseAuthorization()
+			.Use( async ( context, next ) => {
+				// Static-file middleware doesn't enforce endpoint authorization.
+				if( context.Request.Path == "/" ||
+					context.Request.Path.Equals( "/index.html", StringComparison.OrdinalIgnoreCase )
+				) {
+					if( app.Environment.IsDevelopment() ) {
+						context.Response.Headers.CacheControl = "no-store";
+					}
+					if( context.User.Identity?.IsAuthenticated != true ) {
+						await context.ChallengeAsync();
+						return;
+					}
+				}
+				await next( context );
+			} )
 			.UseDefaultFiles();
 
-		// Disable caching in Development
+		// Disable caching in Development - primarily for non-login files like CSS and JS
 		if( app.Environment.IsDevelopment() ) {
 			StaticFileOptions staticFileOptions = new StaticFileOptions {
 				OnPrepareResponse = context => {
@@ -30,7 +73,8 @@ public class Program {
 		}
 
 		_ = app.MapGet( "/api/health", () => Results.Ok( new { status = "ok" } ) );
-		_ = app.MapHub<AppHub>( "/hubs/app" );
+		_ = app.MapRazorPages();
+		_ = app.MapHub<AppHub>( "/hubs/app" ).RequireAuthorization();
 
 		app.Run();
 	}

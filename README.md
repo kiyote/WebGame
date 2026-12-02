@@ -23,12 +23,18 @@ projects use versionless `PackageReference` entries.
 Projects under the workspace root inherit shared .NET build settings from
 `Directory.Build.props` unless they explicitly override them.
 
+C# types use explicit constructors rather than primary constructors.
+The build-only `Meziantou.Analyzer` package enforces this with warning `MA0240`,
+configured in `.editorconfig` and the shared `BannedSyntaxes.txt` file.
+Its other rules are disabled, and the built-in primary-constructor recommendation
+is disabled as well.
+
 The client renders a responsive canvas with PixiJS 8 and uses `@pixi/ui` 2 for
 UI controls. Its starter screen includes a button to establish a SignalR
 connection to the server. Connection status is also mirrored in an accessible
 HTML live region. A second label displays the latest `SystemNotification`
-event as readable text, such as "Client abc123 connected." or
-"Client abc123 disconnected.", and has its own accessible live region.
+event as readable text, such as "Client abc123 connected as alice." or
+"Client abc123 disconnected as alice.", and has its own accessible live region.
 It initially displays "No system notifications received." and retains the last
 message until another arrives. Renderer initialization errors are displayed in
 HTML if the canvas cannot start.
@@ -72,10 +78,45 @@ If a browser still has assets cached from an earlier build, hard-refresh once
 with **Ctrl+Shift+R** after restarting the server. Production caching is unchanged.
 Client startup failures display an error in the status label and browser console.
 
-Open <http://localhost:5000> and select **Connect**. The status changes to
+Open <http://localhost:5000>. Unauthenticated visits to `/` or `/index.html`
+redirect to `/login`. Enter a username and select **Sign in** to return to the
+main page, then select **Connect**. The status changes to
 **Connected to WebGame.Server.** only after the SignalR connection and handshake
 succeed. The button is disabled while connecting and while connected. If the
 connection fails or closes, the button becomes **Reconnect**.
+
+### Prototype authentication
+
+The separate `/login` page uses a server-rendered form with antiforgery
+protection. Cookie authentication identifies the user on subsequent requests
+and SignalR connections; the browser sends the HttpOnly, SameSite=Lax cookie
+automatically. The main HTML uses `no-store` only in Development; production
+uses normal static-file caching. Login responses remain `no-store` in all
+environments because they contain per-browser antiforgery tokens and may contain
+sign-in validation errors. `/hubs/app` requires authentication. Unauthenticated
+hub requests return HTTP 401 rather than login HTML. Client JavaScript and CSS
+remain public, as does `/api/health`.
+
+**This is a Development-only stub, not real credential verification.** Any
+non-blank username of up to 64 characters signs in without a password.
+`IAuthenticationService` supplies the authenticated principal;
+`DevelopmentAuthenticationService` keeps the trimmed username in the name claim
+and stores its SHA-256 hash as the standard `ClaimTypes.NameIdentifier` user-ID
+claim. The ID is a deterministic 64-character uppercase hexadecimal string;
+username casing is preserved when hashing. Hubs can read this ID through
+`Context.UserIdentifier`. It is a development identifier, not a secret or
+credential. Sign-in and prototype cookies are rejected outside Development.
+Replace this service with real account or identity-provider authentication, and
+remove the Development-only cookie-validation guard, before enabling production
+login. Use HTTPS in production; cookies use Secure when the request is HTTPS.
+Successful login always redirects to `/`, ignoring supplied return URLs.
+
+In Development, authentication tickets use a one-hour sliding lifetime.
+An HTTP request after the 30-minute halfway point renews the ticket for another
+hour. The browser cookie remains a session cookie; restarting the server does
+not remove it. Production expiration defaults are unchanged. Messages over an
+existing WebSocket do not renew the cookie, and ticket expiration does not
+automatically close an established SignalR connection.
 
 Reconnection is manual; the client does not retry automatically. A dropped
 connection can take about 30 seconds to be detected if the network disappears
@@ -86,18 +127,23 @@ SignalR's default JSON protocol and transport negotiation, normally WebSockets.
 The server-side hub is provided by
 the ASP.NET Core shared framework; the client uses `@microsoft/signalr`.
 Every connection automatically joins the `SystemNotification` group, including
-after reconnecting. When a client connects, the server logs its connection ID
-at Information level and sends a `ClientConnected` event with that ID as a
-single string argument to other connections in that group. The connecting
+after reconnecting. When a client connects, the hub reads the authenticated
+username from `Context.User.Identity.Name`, which comes from the cookie's name
+claim, and logs "Client abc123 connected as alice." at Information level.
+It sends a `ClientConnected` event with the connection ID and username as two
+string arguments to other connections in that group. The connecting
 client does not receive its own notification. Clients can register a handler with
-`connection.on("ClientConnected", (connectionId) => { /* handle connection */ })`.
-When a client disconnects, the server logs its connection ID at Information
-level and sends a `ClientDisconnected` event with that ID to the remaining
+`connection.on("ClientConnected", (connectionId, userName) => { /* handle connection */ })`.
+When a client disconnects, the hub logs its connection ID and authenticated
+username at Information level and sends a `ClientDisconnected` event with those
+same two arguments to the remaining
 connections in the group. SignalR automatically removes disconnected
 connections from groups. Unexpected network loss is reported once SignalR
 detects it.
 `AppHub` delegates connection lifecycle events to the injected
-`ISystemNotificationGroup` service, passing only the connection ID.
+`ISystemNotificationGroup` service, passing the connection ID and username.
+The username is taken from the authenticated connection, never supplied by a
+client hub invocation. A connection without a username fails explicitly.
 `SystemNotificationGroup` is a stateless singleton that uses `IHubContext<AppHub>`
 to manage group membership and broadcast notifications. It owns an
 `ILogger<SystemNotificationGroup>`; its log messages are defined as `ILogger`
@@ -159,8 +205,10 @@ tests exercise the health endpoint and SignalR negotiation through
 WebSockets. They run in-process without opening a listening port
 or requiring a client build. Add future C# unit and integration tests here.
 
-The server uses an explicit public `Program` class and static `Main` method,
-not top-level statements. The test host uses `WebApplicationFactory<Program>`.
+The server uses an explicit internal static `Program` class and `Main` method,
+not top-level statements. The test host uses `WebApplicationFactory<AppHub>`
+to identify the server assembly. `InternalsVisibleTo` allows the test assembly
+to access the internal hub and group types without making them public.
 The separate artifacts directory avoids locking the output of a running
 development server.
 
@@ -189,7 +237,8 @@ isolated Development Kestrel server at `http://127.0.0.1:51847` with build outpu
 It never reuses or stops the development server on port 5000; the test port must
 be free. The client build still updates the shared generated `wwwroot` files.
 
-The starter tests exercise initial connection, failed connection/retry, and
+The starter tests exercise login redirects and validation, authenticated initial
+connection, failed connection/retry, and
 connection loss/reconnection in real Chromium browser contexts. Each test has
 its own context, and successful handshakes reach the live test server. Chromium
 uses software WebGL so the tests do not require a physical GPU. The suite uses

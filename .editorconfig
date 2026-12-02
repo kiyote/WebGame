@@ -320,7 +320,8 @@ dotnet_diagnostic.CA2300.severity   = error                 # Do not use insecur
 dotnet_diagnostic.IDE0090.severity  = none                  # Use new(...)
 dotnet_diagnostic.NUnit1028.severity = error                # The non-test method is public
 dotnet_code_quality.CA1826.exclude_ordefault_methods = true # Use property instead of Linq Enumerable method (exclude *OrDefault methods)
-dotnet_diagnostic.IDE0290.severity = none					# Use primary constructor
+dotnet_diagnostic.IDE0290.severity = none                   # Do not suggest primary constructors
+dotnet_diagnostic.CA1812.severity = none
 
 dotnet_diagnostic.NUnit1032.additional_dispose_methods = SafeDispose
 
@@ -341,7 +342,7 @@ csharp_prefer_simple_using_statement = true:suggestion
 csharp_style_namespace_declarations = block_scoped:silent
 csharp_style_prefer_method_group_conversion = true:silent
 csharp_style_prefer_top_level_statements = true:silent
-csharp_style_prefer_primary_constructors = true:suggestion
+csharp_style_prefer_primary_constructors = false:none
 csharp_prefer_system_threading_lock = true:suggestion
 csharp_style_expression_bodied_lambdas = true:silent
 csharp_style_expression_bodied_local_functions = false:silent

@@ -100,11 +100,11 @@ try {
     systemNotificationStatus.textContent = message;
   };
 
-  connection.on("ClientConnected", (connectionId: string) => {
-    updateNotification(`Client ${connectionId} connected.`);
+  connection.on("ClientConnected", (connectionId: string, userName: string) => {
+    updateNotification(`Client ${connectionId} connected as ${userName}.`);
   });
-  connection.on("ClientDisconnected", (connectionId: string) => {
-    updateNotification(`Client ${connectionId} disconnected.`);
+  connection.on("ClientDisconnected", (connectionId: string, userName: string) => {
+    updateNotification(`Client ${connectionId} disconnected as ${userName}.`);
   });
 
   connection.onclose((error?: Error) => {
