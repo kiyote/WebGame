@@ -26,8 +26,12 @@ Projects under the workspace root inherit shared .NET build settings from
 The client renders a responsive canvas with PixiJS 8 and uses `@pixi/ui` 2 for
 UI controls. Its starter screen includes a button to establish a SignalR
 connection to the server. Connection status is also mirrored in an accessible
-HTML live region; renderer
-initialization errors are displayed in HTML if the canvas cannot start.
+HTML live region. A second label displays the latest `SystemNotification`
+event as readable text, such as "Client abc123 connected." or
+"Client abc123 disconnected.", and has its own accessible live region.
+It initially displays "No system notifications received." and retains the last
+message until another arrives. Renderer initialization errors are displayed in
+HTML if the canvas cannot start.
 
 TypeScript checks types without emitting JavaScript, and esbuild bundles the
 client and its npm dependencies into a browser ES module. Both are build-only
@@ -62,6 +66,12 @@ In VS Code, install the C# extension, then press **F5** and choose
 **WebGame: Build and launch**. It builds the client and server, starts the
 debugger, and opens the app in your browser when the server is ready.
 
+Development responses for HTML, JavaScript, and CSS use `Cache-Control: no-store`
+to prevent cached markup from getting out of sync with rebuilt client code.
+If a browser still has assets cached from an earlier build, hard-refresh once
+with **Ctrl+Shift+R** after restarting the server. Production caching is unchanged.
+Client startup failures display an error in the status label and browser console.
+
 Open <http://localhost:5000> and select **Connect**. The status changes to
 **Connected to WebGame.Server.** only after the SignalR connection and handshake
 succeed. The button is disabled while connecting and while connected. If the
@@ -71,10 +81,31 @@ Reconnection is manual; the client does not retry automatically. A dropped
 connection can take about 30 seconds to be detected if the network disappears
 without closing the underlying connection (SignalR's default server timeout).
 
-The hub endpoint is `/hubs/game`. It uses SignalR's default JSON protocol and
-transport negotiation, normally WebSockets. The server-side hub is provided by
+The `AppHub` endpoint is `/hubs/app`. It uses
+SignalR's default JSON protocol and transport negotiation, normally WebSockets.
+The server-side hub is provided by
 the ASP.NET Core shared framework; the client uses `@microsoft/signalr`.
-Add future realtime game methods and events to this hub. When deploying behind
+Every connection automatically joins the `SystemNotification` group, including
+after reconnecting. When a client connects, the server logs its connection ID
+at Information level and sends a `ClientConnected` event with that ID as a
+single string argument to other connections in that group. The connecting
+client does not receive its own notification. Clients can register a handler with
+`connection.on("ClientConnected", (connectionId) => { /* handle connection */ })`.
+When a client disconnects, the server logs its connection ID at Information
+level and sends a `ClientDisconnected` event with that ID to the remaining
+connections in the group. SignalR automatically removes disconnected
+connections from groups. Unexpected network loss is reported once SignalR
+detects it.
+`AppHub` delegates connection lifecycle events to the injected
+`ISystemNotificationGroup` service, passing only the connection ID.
+`SystemNotificationGroup` is a stateless singleton that uses `IHubContext<AppHub>`
+to manage group membership and broadcast notifications. It owns an
+`ILogger<SystemNotificationGroup>`; its log messages are defined as `ILogger`
+extension methods in the partial `SystemNotificationGroupLogMessages` class
+using `[LoggerMessage]` source generation.
+Use this application hub for realtime communication and additional groups for
+feature-specific audiences, keeping feature logic in separate services.
+When deploying behind
 a reverse proxy, enable WebSocket forwarding.
 
 `GET /api/health` remains available for HTTP health checks and returns
@@ -124,7 +155,8 @@ dotnet test WebGame.slnx --artifacts-path artifacts/test-server
 
 `WebGame.Server.Tests` uses NUnit and the VSTest adapter. Its starter integration
 tests exercise the health endpoint and SignalR negotiation through
-`WebApplicationFactory`. They run in-process without opening a listening port
+`WebApplicationFactory`, plus connection logging and broadcasts over in-process
+WebSockets. They run in-process without opening a listening port
 or requiring a client build. Add future C# unit and integration tests here.
 
 The server uses an explicit public `Program` class and static `Main` method,
@@ -152,7 +184,7 @@ npm --prefix test/client test
 ```
 
 This type-checks the test code, builds the application client, and starts an
-isolated Kestrel server at `http://127.0.0.1:51847` with build output under
+isolated Development Kestrel server at `http://127.0.0.1:51847` with build output under
 `artifacts/test-client`. Playwright stops that server when the run finishes.
 It never reuses or stops the development server on port 5000; the test port must
 be free. The client build still updates the shared generated `wwwroot` files.

@@ -24,7 +24,8 @@ canvas {
   margin: 1rem;
 }
 
-#server-status.visually-hidden {
+.visually-hidden {
+  position: absolute;
   width: 1px;
   height: 1px;
   padding: 0;

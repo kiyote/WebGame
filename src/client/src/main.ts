@@ -4,12 +4,13 @@ import { Application, Container, Graphics, Text } from "pixi.js";
 
 const game = document.querySelector<HTMLElement>("#game");
 const serverStatus = document.querySelector<HTMLParagraphElement>("#server-status");
-
-if (game === null || serverStatus === null) {
-  throw new Error("The game container or server status element is missing.");
-}
+const systemNotificationStatus = document.querySelector<HTMLParagraphElement>("#system-notification");
 
 try {
+  if (game === null || serverStatus === null || systemNotificationStatus === null) {
+    throw new Error("The game container or a status element is missing.");
+  }
+
   const app = new Application();
 
   await app.init({
@@ -57,22 +58,36 @@ try {
     x: 180,
     y: 160,
   });
+  const notification = new Text({
+    text: "No system notifications received.",
+    anchor: { x: 0.5, y: 0 },
+    x: 180,
+    y: 208,
+    style: {
+      fontFamily: "system-ui",
+      fontSize: 16,
+      fill: "#d1d5db",
+      align: "center",
+      wordWrap: true,
+      wordWrapWidth: 328,
+    },
+  });
 
-  scene.addChild(title, status, connectButton);
+  scene.addChild(title, status, connectButton, notification);
   app.stage.addChild(scene);
 
   function layout(): void {
-    const scale = Math.max(0, Math.min(1, (app.screen.width - 32) / 360, (app.screen.height - 32) / 208));
+    const scale = Math.max(0, Math.min(1, (app.screen.width - 32) / 360, (app.screen.height - 32) / 288));
 
     scene.scale.set(scale);
-    scene.position.set((app.screen.width - 360 * scale) / 2, (app.screen.height - 208 * scale) / 2);
+    scene.position.set((app.screen.width - 360 * scale) / 2, (app.screen.height - 288 * scale) / 2);
   }
 
   app.renderer.on("resize", layout);
   layout();
 
   const connection = new HubConnectionBuilder()
-    .withUrl("/hubs/game")
+    .withUrl("/hubs/app")
     .configureLogging(LogLevel.Warning)
     .build();
 
@@ -80,6 +95,17 @@ try {
     status.text = message;
     serverStatus.textContent = message;
   };
+  const updateNotification = (message: string): void => {
+    notification.text = message;
+    systemNotificationStatus.textContent = message;
+  };
+
+  connection.on("ClientConnected", (connectionId: string) => {
+    updateNotification(`Client ${connectionId} connected.`);
+  });
+  connection.on("ClientDisconnected", (connectionId: string) => {
+    updateNotification(`Client ${connectionId} disconnected.`);
+  });
 
   connection.onclose((error?: Error) => {
     updateStatus("Disconnected from WebGame.Server.");
@@ -113,10 +139,13 @@ try {
   };
 
   updateStatus(status.text);
+  updateNotification(notification.text);
   serverStatus.classList.add("visually-hidden");
   connectButton.onPress.connect(() => void connect());
 } catch (error) {
-  serverStatus.classList.remove("visually-hidden");
-  serverStatus.textContent = "Unable to initialize the game renderer. Check the browser console for details.";
+  if (serverStatus !== null) {
+    serverStatus.classList.remove("visually-hidden");
+    serverStatus.textContent = "Unable to initialize WebGame.Client. Check the browser console for details.";
+  }
   console.error("Could not initialize WebGame.Client.", error);
 }

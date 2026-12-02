@@ -25,6 +25,7 @@ export default defineConfig({
     },
   },
   webServer: {
+    env: { ASPNETCORE_ENVIRONMENT: "Development" },
     command: `npm --prefix "${clientDirectory}" run build && dotnet run --project "${serverProject}" --configuration Release --artifacts-path "${testArtifacts}" --no-launch-profile --urls ${baseURL}`,
     cwd: workspaceRoot,
     url: `${baseURL}/api/health`,
