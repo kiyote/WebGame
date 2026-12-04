@@ -5,7 +5,7 @@ const workspaceRoot = resolve(import.meta.dirname, "..", "..");
 const clientDirectory = join(workspaceRoot, "src", "client");
 const serverProject = join(workspaceRoot, "src", "server", "WebGame.Server.csproj");
 const testArtifacts = join(workspaceRoot, "artifacts", "test-client");
-const baseURL = "http://127.0.0.1:51847";
+const baseURL = "https://localhost:51847";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -16,6 +16,7 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL,
+    ignoreHTTPSErrors: true,
     browserName: "chromium",
     viewport: { width: 960, height: 640 },
     trace: "retain-on-failure",
@@ -25,10 +26,15 @@ export default defineConfig({
     },
   },
   webServer: {
-    env: { ASPNETCORE_ENVIRONMENT: "Development" },
+    env: {
+      ASPNETCORE_ENVIRONMENT: "Development",
+      Authentication__Provider: "Development",
+      Authentication__Development__CredentialsFile: join(workspaceRoot, "test", "server", "testing-credentials.json"),
+    },
     command: `npm --prefix "${clientDirectory}" run build && dotnet run --project "${serverProject}" --configuration Release --artifacts-path "${testArtifacts}" --no-launch-profile --urls ${baseURL}`,
     cwd: workspaceRoot,
     url: `${baseURL}/api/health`,
+    ignoreHTTPSErrors: true,
     reuseExistingServer: false,
     timeout: 120_000,
   },

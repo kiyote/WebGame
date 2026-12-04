@@ -4,21 +4,20 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using WebGame.Server.Services;
 
 namespace WebGame.Server.Pages;
 
 [ResponseCache( Location = ResponseCacheLocation.None, NoStore = true )]
+[RequireHttps]
 internal sealed class LoginModel : PageModel {
 
-	private readonly Services.IAuthenticationService _authentication;
-	private readonly IWebHostEnvironment _environment;
+	private readonly DevelopmentAuthenticationService _authentication;
 
 	public LoginModel(
-		Services.IAuthenticationService authentication,
-		IWebHostEnvironment environment
+		DevelopmentAuthenticationService authentication
 	) {
 		_authentication = authentication;
-		_environment = environment;
 	}
 
 	[BindProperty]
@@ -26,7 +25,10 @@ internal sealed class LoginModel : PageModel {
 	[StringLength( 64, ErrorMessage = "Use a username of 64 characters or fewer." )]
 	public string UserName { get; set; } = string.Empty;
 
-	public bool IsDevelopment => _environment.IsDevelopment();
+	[BindProperty]
+	[Required( ErrorMessage = "Enter a password." )]
+	[StringLength( 1024, ErrorMessage = "Use a password of 1024 characters or fewer." )]
+	public string Password { get; set; } = string.Empty;
 
 	public IActionResult OnGet() {
 		return User.Identity?.IsAuthenticated == true
@@ -39,9 +41,9 @@ internal sealed class LoginModel : PageModel {
 			return Page();
 		}
 
-		ClaimsPrincipal? user = _authentication.Authenticate( UserName );
+		ClaimsPrincipal? user = _authentication.Authenticate( UserName, Password );
 		if( user is null ) {
-			ModelState.AddModelError( string.Empty, "Development sign-in is unavailable or the username is invalid." );
+			ModelState.AddModelError( string.Empty, "Invalid username or password." );
 			return Page();
 		}
 

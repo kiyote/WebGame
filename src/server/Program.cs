@@ -1,8 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using WebGame.Server.Groups;
 using WebGame.Server.Hubs;
-using WebGame.Server.Services;
+using WebGame.Server.Services.Authentication;
 
 namespace WebGame.Server;
 
@@ -14,31 +13,14 @@ internal static class Program {
 		_ = builder.Services
 			.AddSignalR();
 		_ = builder.Services
-			.AddGroups()
-			.AddServices()
 			.AddRazorPages();
 
 		_ = builder.Services
-			.AddAuthentication( CookieAuthenticationDefaults.AuthenticationScheme )
-			.AddCookie( options => {
-				options.LoginPath = "/login";
-				options.Cookie.Name = "WebGame.Auth";
-				options.Cookie.HttpOnly = true;
-				options.Cookie.SameSite = SameSiteMode.Lax;
-				options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
-					? CookieSecurePolicy.SameAsRequest
-					: CookieSecurePolicy.Always;
-				if( builder.Environment.IsDevelopment() ) {
-					options.ExpireTimeSpan = TimeSpan.FromHours( 1 );
-				}
-				options.Events.OnValidatePrincipal = context => {
-					if( !builder.Environment.IsDevelopment() ) {
-						context.RejectPrincipal();
-					}
-					return Task.CompletedTask;
-				};
-			} );
-		_ = builder.Services.AddAuthorization();
+			.AddGroups()
+			.AddAuthentication(
+				builder.Configuration,
+				builder.Environment
+			);
 
 		WebApplication app = builder.Build();
 		_ = app.UseAuthentication()
@@ -74,7 +56,7 @@ internal static class Program {
 
 		_ = app.MapGet( "/api/health", () => Results.Ok( new { status = "ok" } ) );
 		_ = app.MapRazorPages();
-		_ = app.MapHub<AppHub>( "/hubs/app" ).RequireAuthorization();
+		_ = app.MapHub<AppHub>( "/hubs/app" ).RequireAuthorization( "Hub" ); // Services.ExtensionMethods.HubAuthorizationPolicy
 
 		app.Run();
 	}

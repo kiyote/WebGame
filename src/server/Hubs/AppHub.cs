@@ -31,9 +31,9 @@ internal sealed class AppHub : Hub {
 	}
 
 	private string GetUserName() {
-		string? userName = Context.User?.Identity?.Name;
+		string? userName = Context.User?.Identity?.Name ?? Context.UserIdentifier;
 		if( string.IsNullOrWhiteSpace( userName ) ) {
-			throw new InvalidOperationException( "An authenticated hub connection must include a username." );
+			throw new InvalidOperationException( "An authenticated hub connection must include a name or user ID." );
 		}
 		return userName;
 	}

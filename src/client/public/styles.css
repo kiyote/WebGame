@@ -46,11 +46,22 @@ canvas {
   padding: 1.5rem;
 }
 
-.login-panel fieldset {
+.login-panel form,
+.login-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.login-panel form {
   gap: 1rem;
-  padding: 0;
-  border: 0;
+}
+
+.login-field {
+  gap: 0.375rem;
+}
+
+.login-panel .validation-summary-valid {
+  display: none;
 }
 
 .login-panel input,

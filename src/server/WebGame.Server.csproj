@@ -5,5 +5,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="WebGame.Server.Tests" />
+    <PackageReference Include="Isopoh.Cryptography.Argon2" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="System.IO.Abstractions" />
   </ItemGroup>
 </Project>

@@ -62,7 +62,8 @@ From the workspace root:
 ```sh
 npm --prefix src/client ci
 npm --prefix src/client run build
-dotnet run --project src/server --launch-profile http
+dotnet dev-certs https --trust
+dotnet run --project src/server --launch-profile https
 ```
 
 These commands use forward-slash paths and work in PowerShell, Bash, and
@@ -78,45 +79,70 @@ If a browser still has assets cached from an earlier build, hard-refresh once
 with **Ctrl+Shift+R** after restarting the server. Production caching is unchanged.
 Client startup failures display an error in the status label and browser console.
 
-Open <http://localhost:5000>. Unauthenticated visits to `/` or `/index.html`
-redirect to `/login`. Enter a username and select **Sign in** to return to the
+Open <https://localhost:7000>. Unauthenticated visits to `/` or `/index.html`
+redirect to `/login`. Enter your development credentials and select **Sign in** to return to the
 main page, then select **Connect**. The status changes to
 **Connected to WebGame.Server.** only after the SignalR connection and handshake
 succeed. The button is disabled while connecting and while connected. If the
 connection fails or closes, the button becomes **Reconnect**.
 
-### Prototype authentication
+### Authentication
 
-The separate `/login` page uses a server-rendered form with antiforgery
-protection. Cookie authentication identifies the user on subsequent requests
-and SignalR connections; the browser sends the HttpOnly, SameSite=Lax cookie
-automatically. The main HTML uses `no-store` only in Development; production
-uses normal static-file caching. Login responses remain `no-store` in all
-environments because they contain per-browser antiforgery tokens and may contain
-sign-in validation errors. `/hubs/app` requires authentication. Unauthenticated
-hub requests return HTTP 401 rather than login HTML. Client JavaScript and CSS
-remain public, as does `/api/health`.
+WebGame uses a protected HttpOnly, SameSite=Lax cookie for subsequent requests
+and SignalR connections. Unauthenticated hub requests return HTTP 401 rather
+than redirecting to sign-in. Client JavaScript and CSS remain public, as does
+`/api/health`. `Authentication:Provider` selects `Development` or `Cognito`.
+It defaults to `Development` in the Development environment and `Cognito`
+elsewhere. Startup registers the selected provider through
+`AddDevelopmentAuthentication` or `AddCognitoAuthentication`.
 
-**This is a Development-only stub, not real credential verification.** Any
-non-blank username of up to 64 characters signs in without a password.
-`IAuthenticationService` supplies the authenticated principal;
-`DevelopmentAuthenticationService` keeps the trimmed username in the name claim
-and stores its SHA-256 hash as the standard `ClaimTypes.NameIdentifier` user-ID
-claim. The ID is a deterministic 64-character uppercase hexadecimal string;
-username casing is preserved when hashing. Hubs can read this ID through
-`Context.UserIdentifier`. It is a development identifier, not a secret or
-credential. Sign-in and prototype cookies are rejected outside Development.
-Replace this service with real account or identity-provider authentication, and
-remove the Development-only cookie-validation guard, before enabling production
-login. Use HTTPS in production; cookies use Secure when the request is HTTPS.
-Successful login always redirects to `/`, ignoring supplied return URLs.
+**Development:** `/login` requires HTTPS and uses antiforgery protection and
+`no-store`. Set `Authentication__Development__CredentialsFile` to an absolute
+path in a private, writable location outside the repository. On
+`/login`, choose **Sign up** to create an account. The server creates the parent
+directory if needed, writes the credentials file, and stores an Argon2id password hash with a
+random salt, never the password itself. Usernames are case-insensitive.
+Successful sign-up starts a session immediately and redirects to `/`.
+Keep the credentials file out of Git and use it with only one server instance.
+The session cookie contains only the account ID and username.
+Successful login always redirects to `/`. This provider cannot run outside
+Development, and its cookies are not accepted by the Cognito provider.
 
 In Development, authentication tickets use a one-hour sliding lifetime.
 An HTTP request after the 30-minute halfway point renews the ticket for another
-hour. The browser cookie remains a session cookie; restarting the server does
-not remove it. Production expiration defaults are unchanged. Messages over an
-existing WebSocket do not renew the cookie, and ticket expiration does not
-automatically close an established SignalR connection.
+hour.
+
+**Cognito:** Enable managed login on a Cognito user pool and configure a
+confidential app client with the authorization code grant and `openid` scope.
+Set the `preferred_username` attribute on user profiles and give the app client
+read access to it.
+Register `https://<webgame-host>/signin-oidc` as an allowed callback URL. Set:
+
+| Environment variable | Value |
+| --- | --- |
+| `Authentication__Provider` | `Cognito` (explicit selection, including in Development) |
+| `Authentication__Cognito__Authority` | The user pool issuer, e.g. `https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example`, not the managed login domain |
+| `Authentication__Cognito__ClientId` | The app client ID |
+| `Authentication__Cognito__ClientSecret` | The app client secret, injected from your deployment's secret store |
+
+To test against a real Cognito pool locally, set `Authentication__Provider=Cognito`
+and register `https://localhost:7000/signin-oidc` on the app client. Supply the
+secret through your local environment rather than a checked-in settings file.
+Automated server tests simulate Cognito and use dummy client credentials.
+
+Use HTTPS. If TLS terminates at a reverse proxy, configure trusted forwarded
+headers so ASP.NET Core generates the public HTTPS callback URL.
+Cognito owns the login form, credentials, and user directory. WebGame uses
+OpenID Connect with PKCE. The session cookie keeps the validated `sub` as
+`ClaimTypes.NameIdentifier` (`Context.UserIdentifier` in hubs) and a non-blank
+`preferred_username` as `ClaimTypes.Name` for display in connection messages.
+If `preferred_username` is missing or blank, hubs use the user ID instead.
+WebGame stores no user records, passwords, or Cognito tokens. The secure session
+cookie expires with the ID token and is not renewed. `/login` is not served in
+Cognito mode.
+
+Messages over an existing WebSocket do not renew the cookie, and ticket
+expiration does not automatically close an established SignalR connection.
 
 Reconnection is manual; the client does not retry automatically. A dropped
 connection can take about 30 seconds to be detected if the network disappears
@@ -127,9 +153,9 @@ SignalR's default JSON protocol and transport negotiation, normally WebSockets.
 The server-side hub is provided by
 the ASP.NET Core shared framework; the client uses `@microsoft/signalr`.
 Every connection automatically joins the `SystemNotification` group, including
-after reconnecting. When a client connects, the hub reads the authenticated
-username from `Context.User.Identity.Name`, which comes from the cookie's name
-claim, and logs "Client abc123 connected as alice." at Information level.
+after reconnecting. When a client connects, the hub uses the authenticated name
+claim if present, or the authenticated user ID otherwise, and logs
+"Client abc123 connected as alice." at Information level.
 It sends a `ClientConnected` event with the connection ID and username as two
 string arguments to other connections in that group. The connecting
 client does not receive its own notification. Clients can register a handler with
@@ -142,8 +168,8 @@ connections from groups. Unexpected network loss is reported once SignalR
 detects it.
 `AppHub` delegates connection lifecycle events to the injected
 `ISystemNotificationGroup` service, passing the connection ID and username.
-The username is taken from the authenticated connection, never supplied by a
-client hub invocation. A connection without a username fails explicitly.
+The value is taken from the authenticated connection, never supplied by a
+client hub invocation. A connection without a name or user ID fails explicitly.
 `SystemNotificationGroup` is a stateless singleton that uses `IHubContext<AppHub>`
 to manage group membership and broadcast notifications. It owns an
 `ILogger<SystemNotificationGroup>`; its log messages are defined as `ILogger`
@@ -187,7 +213,9 @@ development certificate with `dotnet dev-certs https --trust` before using it.
 
 ## Tests
 
-Tests live alongside `src`, not inside the production projects. The client test
+Tests live alongside `src`, not inside the production projects. The server and
+browser suites share the test-only credential fixture in `test/server`.
+The client test
 project has its own npm manifest and lockfile, so browser-testing dependencies
 are separate from the application build.
 
@@ -232,9 +260,10 @@ npm --prefix test/client test
 ```
 
 This type-checks the test code, builds the application client, and starts an
-isolated Development Kestrel server at `http://127.0.0.1:51847` with build output under
+isolated Development Kestrel server at `https://localhost:51847` with test-only
+credentials and build output under
 `artifacts/test-client`. Playwright stops that server when the run finishes.
-It never reuses or stops the development server on port 5000; the test port must
+It never reuses or stops the development server on port 7000; the test port must
 be free. The client build still updates the shared generated `wwwroot` files.
 
 The starter tests exercise login redirects and validation, authenticated initial

@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="testing-credentials.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\server\WebGame.Server.csproj" />
   </ItemGroup>
 

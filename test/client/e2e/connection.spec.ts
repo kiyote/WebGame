@@ -9,6 +9,7 @@ async function clickConnectionButton(page: Page): Promise<void> {
 test.beforeEach(async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Username").fill("test-player");
+  await page.getByLabel("Password").fill("webgame-test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/");
 });

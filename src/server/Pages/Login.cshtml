@@ -12,19 +12,20 @@
   <body class="login-page">
     <main class="login-panel">
       <h1>Sign in to WebGame</h1>
-      @if (Model.IsDevelopment) {
-        <p>Development-only sign-in. Enter any username; no password is checked.</p>
-      } else {
-        <p role="alert">Development sign-in is disabled outside the Development environment.</p>
-      }
+      <p>Development-only sign-in. Use your configured development credentials.</p>
       <form method="post" action="/login" asp-antiforgery="true">
         <div asp-validation-summary="All" role="alert"></div>
-        <fieldset disabled="@(!Model.IsDevelopment)">
+        <div class="login-field">
           <label asp-for="UserName">Username</label>
           <input asp-for="UserName" autocomplete="username" maxlength="64" required>
-          <button type="submit">Sign in</button>
-        </fieldset>
+        </div>
+        <div class="login-field">
+          <label asp-for="Password">Password</label>
+          <input asp-for="Password" type="password" autocomplete="current-password" maxlength="1024" required>
+        </div>
+        <button type="submit">Sign in</button>
       </form>
+      <p>Don't have an account? <a href="/signup">Sign up</a></p>
     </main>
   </body>
 </html>

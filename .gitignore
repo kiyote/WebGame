@@ -2,6 +2,7 @@
 **/bin/
 **/obj/
 src/server/wwwroot/
+src/server/authentication/
 artifacts/
 **/TestResults/
 test/client/test-results/
