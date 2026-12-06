@@ -1,31 +1,32 @@
-import { GameScreen } from "./GameScreen.js";
-import { ServerConnection } from "./ServerConnection.js";
-import { UIScreen } from "./UIScreen.js";
+import { ServerConnection } from "./network/ServerConnection.js";
+import { GameScreen } from "./ui/GameScreen.js";
+import { ScreenTitle } from "./ui/ScreenTitle.js";
+import { ServerStatusComponent } from "./ui/ServerStatusComponent.js";
+import { SystemNotificationComponent } from "./ui/SystemNotificationComponent.js";
+import { UIScreen } from "./ui/UIScreen.js";
 
 const game = document.querySelector<HTMLElement>("#game");
-const serverStatus = document.querySelector<HTMLParagraphElement>("#server-status");
-const systemNotificationStatus = document.querySelector<HTMLParagraphElement>("#system-notification");
 
 try {
-  if (game === null || serverStatus === null || systemNotificationStatus === null) {
-    throw new Error("The game container or a status element is missing.");
+  if (game === null) {
+    throw new Error("The game container is missing.");
   }
 
-  const uiScreen = new UIScreen(serverStatus, systemNotificationStatus);
+  const uiScreen = new UIScreen();
+  const serverStatusComponent = new ServerStatusComponent();
+  const systemNotificationComponent = new SystemNotificationComponent();
+  uiScreen.attach(new ScreenTitle());
+  uiScreen.attach(serverStatusComponent);
+  uiScreen.attach(systemNotificationComponent);
   await GameScreen.create(game, uiScreen);
   const connection = new ServerConnection({
-    onStateChanged: (state) => uiScreen.setConnectionState(state),
-    onNotificationChanged: (message) => uiScreen.setSystemNotification(message),
+    onStateChanged: (state) => serverStatusComponent.setConnectionState(state),
+    onNotificationChanged: (message) => systemNotificationComponent.setSystemNotification(message),
   });
 
-  serverStatus.classList.add("visually-hidden");
-  uiScreen.setServerStatus("Not connected to WebGame.Server.");
-  uiScreen.setSystemNotification("No system notifications received.");
-  uiScreen.setConnectHandler(() => void connection.connect());
+  serverStatusComponent.setServerStatus("Not connected to WebGame.Server.");
+  systemNotificationComponent.setSystemNotification("No system notifications received.");
+  serverStatusComponent.setConnectHandler(() => void connection.connect());
 } catch (error) {
-  if (serverStatus !== null) {
-    serverStatus.classList.remove("visually-hidden");
-    serverStatus.textContent = "Unable to initialize WebGame.Client. Check the browser console for details.";
-  }
   console.error("Could not initialize WebGame.Client.", error);
 }

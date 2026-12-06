@@ -1,11 +1,6 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from "@microsoft/signalr";
-
-export type ServerConnectionState = "connecting" | "connected" | "reconnecting" | "disconnected" | "failed";
-
-interface ServerConnectionCallbacks {
-  onStateChanged: (state: ServerConnectionState) => void;
-  onNotificationChanged: (message: string) => void;
-}
+import type { ServerConnectionCallbacks } from "./ServerConnectionCallbacks.js";
+import type { ServerConnectionState } from "./ServerConnectionState.js";
 
 export class ServerConnection {
   private readonly connection = new HubConnectionBuilder()
