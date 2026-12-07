@@ -18,6 +18,9 @@ export class ServerConnection {
     this.connection.on("ClientDisconnected", (connectionId: string, userName: string) => {
       this.callbacks.onNotificationChanged(`Client ${connectionId} disconnected as ${userName}.`);
     });
+    this.connection.on("SlowDown", (retryAfterMs: number) => {
+      this.callbacks.onNotificationChanged(`Too many requests. Try again in ${retryAfterMs} ms.`);
+    });
     this.connection.onreconnecting(() => {
       this.callbacks.onStateChanged("reconnecting");
     });

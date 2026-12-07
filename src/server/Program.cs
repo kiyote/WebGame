@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.SignalR;
 using WebGame.Server.Groups;
 using WebGame.Server.Hubs;
 using WebGame.Server.Services.Authentication;
@@ -11,7 +12,9 @@ internal static class Program {
 	) {
 		WebApplicationBuilder builder = WebApplication.CreateBuilder( args );
 		_ = builder.Services
-			.AddSignalR();
+			.AddSingleton( TimeProvider.System )
+			.AddSingleton<HubRateLimitFilter>()
+			.AddSignalR( options => options.AddFilter<HubRateLimitFilter>() );
 		_ = builder.Services
 			.AddRazorPages();
 

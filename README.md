@@ -154,6 +154,15 @@ The `AppHub` endpoint is `/hubs/app`. It uses
 SignalR's default JSON protocol and transport negotiation, normally WebSockets.
 The server-side hub is provided by
 the ASP.NET Core shared framework; the client uses `@microsoft/signalr`.
+Each authenticated user can invoke up to 30 methods per hub in any rolling
+one-second window. Tabs and reconnects share that quota on the same server
+instance. Excess invocations are dropped without running the method or closing
+the connection. Use `connection.send()` for disposable updates that need no
+per-call reply. For acknowledged commands, use `connection.invoke()` and check
+for `{ "ok": false, "code": "rate_limited", "retryAfterMs": 1000 }` before
+treating the call as successful. The retry delay is a conservative hint, not
+a reservation. The server also sends `SlowDown` with the delay in milliseconds
+to the calling connection at most once per second.
 Every connection automatically joins the `SystemNotification` group, including
 after reconnecting. When a client connects, the hub uses the authenticated name
 claim if present, or the authenticated user ID otherwise, and logs
