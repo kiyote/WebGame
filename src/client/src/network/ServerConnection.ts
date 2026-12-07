@@ -1,4 +1,5 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from "@microsoft/signalr";
+import { isChatMessage } from "./ChatMessage.js";
 import type { ServerConnectionCallbacks } from "./ServerConnectionCallbacks.js";
 import type { ServerConnectionState } from "./ServerConnectionState.js";
 
@@ -17,14 +18,21 @@ export class ServerConnection {
 
   constructor(callbacks: ServerConnectionCallbacks) {
     this.callbacks = callbacks;
-    this.connection.on("ClientConnected", (connectionId: string, userName: string) => {
-      this.callbacks.onNotificationChanged(`Client ${connectionId} connected as ${userName}.`);
+    this.connection.on("ClientConnected", (message: string) => {
+      this.callbacks.onNotificationChanged(message);
     });
-    this.connection.on("ClientDisconnected", (connectionId: string, userName: string) => {
-      this.callbacks.onNotificationChanged(`Client ${connectionId} disconnected as ${userName}.`);
+    this.connection.on("ClientDisconnected", (message: string) => {
+      this.callbacks.onNotificationChanged(message);
     });
     this.connection.on("SlowDown", (retryAfterMs: number) => {
       this.callbacks.onNotificationChanged(`Too many requests. Try again in ${retryAfterMs} ms.`);
+    });
+    this.connection.on("ChatMessage", (payload: unknown) => {
+      if (isChatMessage(payload)) {
+        this.callbacks.onChatMessage(payload);
+      } else {
+        console.warn("Received an invalid chat message from WebGame.Server.");
+      }
     });
     this.connection.onreconnecting(() => {
       this.setState("reconnecting");
@@ -53,6 +61,13 @@ export class ServerConnection {
     } catch (error) {
       this.setState("failed");
       console.error("Could not establish the SignalR connection.", error);
+    }
+  }
+
+  async sendChatMessage(message: string): Promise<void> {
+    const reply = await this.connection.invoke<unknown>("SendChatMessage", message);
+    if (typeof reply === "object" && reply !== null && "ok" in reply && reply.ok === false) {
+      throw new Error("Too many requests. Try sending again shortly.");
     }
   }
 

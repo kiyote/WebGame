@@ -1,8 +1,8 @@
 import { ServerConnection } from "./network/ServerConnection.js";
-import { ConnectButton } from "./ui/ConnectButton.js";
+import { ChatPanel } from "./ui/ChatPanel.js";
+import { ClientOptions } from "./ui/ClientOptions.js";
+import { ConnectionScreen } from "./ui/ConnectionScreen.js";
 import { GameScreen } from "./ui/GameScreen.js";
-import { ScreenTitle } from "./ui/ScreenTitle.js";
-import { SystemNotificationComponent } from "./ui/SystemNotificationComponent.js";
 import { UIScreen } from "./ui/UIScreen.js";
 
 const game = document.querySelector<HTMLElement>("#game");
@@ -13,23 +13,21 @@ try {
   }
 
   const uiScreen = new UIScreen();
-  const connectButton = new ConnectButton();
-  const systemNotificationComponent = new SystemNotificationComponent();
-  uiScreen.attach(new ScreenTitle());
-  uiScreen.attach(connectButton);
-  uiScreen.attach(systemNotificationComponent);
-  const gameScreen = await GameScreen.create(game, uiScreen);
+  const connectionScreen = new ConnectionScreen(() => void connection.connect());
+  uiScreen.attach(connectionScreen);
+  const chat = new ChatPanel(message => connection.sendChatMessage(message));
+  const options = new ClientOptions();
+  const gameScreen = await GameScreen.create(game, uiScreen, chat, options);
   const connection = new ServerConnection({
     onStateChanged: (state) => {
       gameScreen.setConnectionState(state);
-      connectButton.setConnectionState(state);
+      connectionScreen.setConnectionState(state);
+      chat.setConnectionState(state);
     },
-    onNotificationChanged: (message) => systemNotificationComponent.setSystemNotification(message),
+    onNotificationChanged: (message) => chat.setNotification(message),
+    onChatMessage: (payload) => chat.addMessage(payload),
     onAveragePingChanged: (milliseconds) => gameScreen.setAveragePing(milliseconds),
   });
-
-  systemNotificationComponent.setSystemNotification("No system notifications received.");
-  connectButton.setConnectHandler(() => void connection.connect());
 } catch (error) {
   console.error("Could not initialize WebGame.Client.", error);
 }

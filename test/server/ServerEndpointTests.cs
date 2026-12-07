@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
@@ -24,10 +26,12 @@ using Microsoft.IdentityModel.Tokens;
 using WebGame.Server.Groups;
 using WebGame.Server.Hubs;
 using WebGame.Server.Services.Authentication.Development;
+using WebGame.Server.Services.Chat;
 
 namespace WebGame.Server.Tests;
 
 public sealed class ServerEndpointTests {
+	private static readonly ConditionalWeakTable<WebSocket, Queue<JsonElement>> _pendingHubMessages = new();
 	private const string CognitoAuthority = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_test";
 	private const string CognitoLoginOrigin = "https://webgame-test.auth.us-east-1.amazoncognito.com";
 	private const string CognitoClientId = "webgame-test";
@@ -467,12 +471,12 @@ public sealed class ServerEndpointTests {
 
 		var (secondSocket, secondId) = await ConnectAppHubAsync( application, "bob", cancellationToken );
 		using WebSocket second = secondSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", secondId, "bob", cancellationToken );
+		await AssertClientNotificationAsync( first, "ClientConnected", "bob connected", cancellationToken );
 
 		var (thirdSocket, thirdId) = await ConnectAppHubAsync( application, "charlie", cancellationToken );
 		using WebSocket third = thirdSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", thirdId, "charlie", cancellationToken );
-		await AssertClientNotificationAsync( second, "ClientConnected", thirdId, "charlie", cancellationToken );
+		await AssertClientNotificationAsync( first, "ClientConnected", "charlie connected", cancellationToken );
+		await AssertClientNotificationAsync( second, "ClientConnected", "charlie connected", cancellationToken );
 		await AssertNoClientNotificationAsync( third, cancellationToken );
 
 		IHubContext<AppHub> hub = application.Services.GetRequiredService<IHubContext<AppHub>>();
@@ -480,14 +484,14 @@ public sealed class ServerEndpointTests {
 
 		var (fourthSocket, fourthId) = await ConnectAppHubAsync( application, "dana", cancellationToken );
 		using WebSocket fourth = fourthSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", fourthId, "dana", cancellationToken );
-		await AssertClientNotificationAsync( third, "ClientConnected", fourthId, "dana", cancellationToken );
+		await AssertClientNotificationAsync( first, "ClientConnected", "dana connected", cancellationToken );
+		await AssertClientNotificationAsync( third, "ClientConnected", "dana connected", cancellationToken );
 		await AssertNoClientNotificationAsync( fourth, cancellationToken );
 		await AssertNoClientNotificationAsync( second, cancellationToken );
 
 		await fourth.CloseAsync( WebSocketCloseStatus.NormalClosure, "Test disconnect", cancellationToken );
-		await AssertClientNotificationAsync( first, "ClientDisconnected", fourthId, "dana", cancellationToken );
-		await AssertClientNotificationAsync( third, "ClientDisconnected", fourthId, "dana", cancellationToken );
+		await AssertClientNotificationAsync( first, "ClientDisconnected", "dana disconnected", cancellationToken );
+		await AssertClientNotificationAsync( third, "ClientDisconnected", "dana disconnected", cancellationToken );
 		await AssertNoClientNotificationAsync( second, cancellationToken );
 
 		foreach( var (connectionId, userName) in new[] {
@@ -510,6 +514,93 @@ public sealed class ServerEndpointTests {
 			entry.Category == typeof( SystemNotificationGroup ).FullName &&
 			entry.Level == LogLevel.Information &&
 			entry.Message == $"Client {fourthId} left SystemNotifications as dana." ), Is.EqualTo( 1 ) );
+	}
+
+	[Test]
+	public async Task AppHub_BroadcastsUserAndServerChatOnlyToGroupMembers() {
+		await using DevelopmentApplication application = new DevelopmentApplication();
+		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
+		CancellationToken cancellationToken = timeout.Token;
+
+		var (firstSocket, _) = await ConnectAppHubAsync( application, "alice", cancellationToken );
+		using WebSocket first = firstSocket;
+		var (secondSocket, _) = await ConnectAppHubAsync( application, "bob", cancellationToken );
+		using WebSocket second = secondSocket;
+		await AssertClientNotificationAsync( first, "ClientConnected", "bob connected", cancellationToken );
+		var (thirdSocket, thirdId) = await ConnectAppHubAsync( application, "charlie", cancellationToken );
+		using WebSocket third = thirdSocket;
+		await AssertClientNotificationAsync( first, "ClientConnected", "charlie connected", cancellationToken );
+		await AssertClientNotificationAsync( second, "ClientConnected", "charlie connected", cancellationToken );
+		await AssertNoClientNotificationAsync( third, cancellationToken );
+		IHubContext<AppHub> hub = application.Services.GetRequiredService<IHubContext<AppHub>>();
+		await hub.Groups.RemoveFromGroupAsync( thirdId, "SystemNotification", cancellationToken );
+
+		const string emoticons = ":-)  :D\t;) :( :-p :O :/ :| :-| :'( <3";
+		const string emojis = "\U0001F642  \U0001F603\t\U0001F609 \U0001F641 \U0001F61B \U0001F62E \U0001F615 \U0001F610 \U0001F610 \U0001F622 \u2764\uFE0F";
+		string prefix = "Hello https://example.test/:)".PadRight( 499 - emoticons.Length, '!' ) + " ";
+		string message = prefix + emoticons;
+		string argument = JsonSerializer.Serialize( message );
+		await SendHubMessageAsync( first,
+			$$"""{"type":1,"invocationId":"chat","target":"SendChatMessage","arguments":[{{argument}}]}""",
+			cancellationToken );
+		await AssertChatMessageAsync( first, "alice", prefix + emojis, "normal", cancellationToken );
+		await AssertChatMessageAsync( second, "alice", prefix + emojis, "normal", cancellationToken );
+		JsonElement completion = await ReceiveHubMessageAsync( first, cancellationToken );
+		Assert.Multiple( () => {
+			Assert.That( completion.GetProperty( "type" ).GetInt32(), Is.EqualTo( 3 ) );
+			Assert.That( completion.GetProperty( "invocationId" ).GetString(), Is.EqualTo( "chat" ) );
+			Assert.That( completion.TryGetProperty( "error", out _ ), Is.False );
+		} );
+
+		ISystemNotificationGroup notifications = application.Services.GetRequiredService<ISystemNotificationGroup>();
+		await notifications.BroadcastChatMessageAsync( "Server announcement :)" );
+		await AssertChatMessageAsync( first, null, "Server announcement :)", "normal", cancellationToken );
+		await AssertChatMessageAsync( second, null, "Server announcement :)", "normal", cancellationToken );
+		await notifications.BroadcastChatMessageAsync( "Important announcement", ChatMessageSeverity.Important );
+		await AssertChatMessageAsync( first, null, "Important announcement", "important", cancellationToken );
+		await AssertChatMessageAsync( second, null, "Important announcement", "important", cancellationToken );
+		await AssertNoClientNotificationAsync( third, cancellationToken );
+	}
+
+	[Test]
+	public async Task SystemNotificationGroup_UsesInjectedProcessorOnlyForUserChat() {
+		await using DevelopmentApplication factory = new DevelopmentApplication();
+		await using WebApplicationFactory<AppHub> application = factory.WithWebHostBuilder(
+			builder => builder.ConfigureServices( services => services.Replace(
+				ServiceDescriptor.Singleton<IChatMessageProcessor, TestChatMessageProcessor>() ) ) );
+		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
+		CancellationToken cancellationToken = timeout.Token;
+		var (socket, _) = await ConnectAppHubAsync( application, "alice", cancellationToken );
+		using WebSocket client = socket;
+		await AssertNoClientNotificationAsync( client, cancellationToken );
+
+		ISystemNotificationGroup notifications = application.Services.GetRequiredService<ISystemNotificationGroup>();
+		await notifications.BroadcastChatMessageAsync( "Hello :)", "alice" );
+		await AssertChatMessageAsync( client, "alice", "Processed: Hello :)", "normal", cancellationToken );
+		await notifications.BroadcastChatMessageAsync( "Announcement :)" );
+		await AssertChatMessageAsync( client, null, "Announcement :)", "normal", cancellationToken );
+	}
+
+	[TestCase( 1, ' ' )]
+	[TestCase( 501, 'a' )]
+	public async Task AppHub_RejectsInvalidChatWithoutBroadcasting( int length, char character ) {
+		await using DevelopmentApplication application = new DevelopmentApplication();
+		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
+		CancellationToken cancellationToken = timeout.Token;
+		var (socket, _) = await ConnectAppHubAsync( application, "alice", cancellationToken );
+		using WebSocket client = socket;
+
+		string message = JsonSerializer.Serialize( new string( character, length ) );
+		await SendHubMessageAsync( client,
+			$$"""{"type":1,"invocationId":"chat","target":"SendChatMessage","arguments":[{{message}}]}""",
+			cancellationToken );
+		JsonElement completion = await ReceiveHubMessageAsync( client, cancellationToken );
+		Assert.Multiple( () => {
+			Assert.That( completion.GetProperty( "type" ).GetInt32(), Is.EqualTo( 3 ) );
+			Assert.That( completion.GetProperty( "invocationId" ).GetString(), Is.EqualTo( "chat" ) );
+			Assert.That( completion.GetProperty( "error" ).GetString(), Does.Contain( "Chat messages must" ) );
+		} );
+		await AssertNoClientNotificationAsync( client, cancellationToken );
 	}
 
 	private static async Task<(WebSocket Socket, string ConnectionId)> ConnectAppHubAsync(
@@ -649,17 +740,35 @@ public sealed class ServerEndpointTests {
 	private static async Task AssertClientNotificationAsync(
 		WebSocket socket,
 		string eventName,
-		string connectionId,
-		string userName,
+		string message,
 		CancellationToken cancellationToken
 	) {
 		JsonElement notification = await ReceiveHubMessageAsync( socket, cancellationToken );
 		Assert.Multiple( () => {
 			Assert.That( notification.GetProperty( "type" ).GetInt32(), Is.EqualTo( 1 ) );
 			Assert.That( notification.GetProperty( "target" ).GetString(), Is.EqualTo( eventName ) );
-			Assert.That( notification.GetProperty( "arguments" ).GetArrayLength(), Is.EqualTo( 2 ) );
-			Assert.That( notification.GetProperty( "arguments" )[ 0 ].GetString(), Is.EqualTo( connectionId ) );
-			Assert.That( notification.GetProperty( "arguments" )[ 1 ].GetString(), Is.EqualTo( userName ) );
+			Assert.That( notification.GetProperty( "arguments" ).GetArrayLength(), Is.EqualTo( 1 ) );
+			Assert.That( notification.GetProperty( "arguments" )[ 0 ].GetString(), Is.EqualTo( message ) );
+		} );
+	}
+
+	private static async Task AssertChatMessageAsync(
+		WebSocket socket,
+		string? sender,
+		string message,
+		string severity,
+		CancellationToken cancellationToken
+	) {
+		JsonElement notification = await ReceiveHubMessageAsync( socket, cancellationToken );
+		JsonElement arguments = notification.GetProperty( "arguments" );
+		Assert.That( arguments.GetArrayLength(), Is.EqualTo( 1 ) );
+		JsonElement payload = arguments[ 0 ];
+		Assert.Multiple( () => {
+			Assert.That( notification.GetProperty( "type" ).GetInt32(), Is.EqualTo( 1 ) );
+			Assert.That( notification.GetProperty( "target" ).GetString(), Is.EqualTo( "ChatMessage" ) );
+			Assert.That( payload.GetProperty( "sender" ).GetString(), Is.EqualTo( sender ) );
+			Assert.That( payload.GetProperty( "message" ).GetString(), Is.EqualTo( message ) );
+			Assert.That( payload.GetProperty( "severity" ).GetString(), Is.EqualTo( severity ) );
 		} );
 	}
 
@@ -690,6 +799,11 @@ public sealed class ServerEndpointTests {
 		WebSocket socket,
 		CancellationToken cancellationToken
 	) {
+		Queue<JsonElement> pending = _pendingHubMessages.GetOrCreateValue( socket );
+		if( pending.TryDequeue( out JsonElement next ) ) {
+			return next;
+		}
+
 		using MemoryStream message = new MemoryStream();
 		byte[] buffer = new byte[ 4096 ];
 		ValueWebSocketReceiveResult result;
@@ -699,9 +813,15 @@ public sealed class ServerEndpointTests {
 			await message.WriteAsync( buffer.AsMemory( 0, result.Count ), cancellationToken );
 		} while( !result.EndOfMessage );
 
-		using JsonDocument document = JsonDocument.Parse(
-			Encoding.UTF8.GetString( message.ToArray() ).TrimEnd( '\u001e' ) );
-		return document.RootElement.Clone();
+		foreach( string frame in Encoding.UTF8.GetString( message.ToArray() ).Split( '\u001e', StringSplitOptions.RemoveEmptyEntries ) ) {
+			using JsonDocument document = JsonDocument.Parse( frame );
+			pending.Enqueue( document.RootElement.Clone() );
+		}
+		return pending.Dequeue();
+	}
+
+	private sealed class TestChatMessageProcessor : IChatMessageProcessor {
+		public string Process( string message ) => $"Processed: {message}";
 	}
 
 	private sealed class TestTimeProvider : TimeProvider {

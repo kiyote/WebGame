@@ -38,11 +38,23 @@ canvas, whose accessible description includes the current connection status.
 Hover over the indicator to see the average of the last five SignalR round
 trips. The client samples immediately after connecting, then every three
 seconds after each probe completes, and clears the reading while reconnecting.
-A PixiJS label displays the latest `SystemNotification`
-event as readable text, such as "Client abc123 connected as alice." or
-"Client abc123 disconnected as alice."
-It initially displays "No system notifications received." and retains the last
-message until another arrives.
+After connecting, the centered connection controls disappear and a global chat
+panel opens in the lower-left, rendered on the PixiJS canvas. Its input uses an
+invisible browser field for keyboard input, paste, and text composition. The
+panel displays the latest 100 chat messages as `Sender: Message`. When the
+history overflows, drag the scrollbar or use the mouse wheel or touch scrolling.
+The latest connection notification appears beneath the entry field.
+Press Enter or select **Send** to post; focus stays in the entry
+field. Server announcements appear under `Server`. Chat history is local to the
+page, and sending is disabled while reconnecting.
+Select the gear to the right of the connection indicator to open **Options**.
+Under **Chat Text Size**, **Large** enlarges the chat text by 50%, including
+messages already in the history. Select **Default** to restore the original
+size. Press Escape or select **Close** to dismiss the panel.
+The browser saves your choice locally and restores it on reload. It is not
+sent to the server. Client components use the shared `ClientOptions` instance
+to read or change preferences, for example
+`options.setChatTextSize(ChatTextSize.Large)`, without accessing storage directly.
 
 TypeScript checks types without emitting JavaScript, and esbuild bundles the
 client and its npm dependencies into a browser ES module. Both are build-only
@@ -88,8 +100,8 @@ Open <https://localhost:7000>. Unauthenticated visits to `/` or `/index.html`
 redirect to `/login`. Enter your development credentials and select **Sign in** to return to the
 main page, then select **Connect**. The indicator turns green only after
 the SignalR connection and handshake
-succeed. The button is disabled while connecting and while connected. If the
-connection fails or closes, the button becomes **Reconnect**.
+succeed. The button is disabled while connecting and hidden once connected.
+If the connection fails or closes, the connection screen offers **Reconnect**.
 
 ### Authentication
 
@@ -173,14 +185,15 @@ Every connection automatically joins the `SystemNotification` group, including
 after reconnecting. When a client connects, the hub uses the authenticated name
 claim if present, or the authenticated user ID otherwise, and logs
 "Client abc123 connected as alice." at Information level.
-It sends a `ClientConnected` event with the connection ID and username as two
-string arguments to other connections in that group. The connecting
-client does not receive its own notification. Clients can register a handler with
-`connection.on("ClientConnected", (connectionId, userName) => { /* handle connection */ })`.
+It sends a `ClientConnected` event with one string, such as `"alice connected"`,
+to other connections in that group. The connecting client does not receive its
+own notification. Clients can register a handler with
+`connection.on("ClientConnected", (message) => { /* display notification */ })`.
 When a client disconnects, the hub logs its connection ID and authenticated
-username at Information level and sends a `ClientDisconnected` event with those
-same two arguments to the remaining
-connections in the group. SignalR automatically removes disconnected
+username at Information level and sends a `ClientDisconnected` event with one
+string, such as `"alice disconnected"`, to the remaining connections in the
+group. The notification payloads never include the connection ID. SignalR
+automatically removes disconnected
 connections from groups. Unexpected network loss is reported once SignalR
 detects it.
 `AppHub` delegates connection lifecycle events to the injected
@@ -192,6 +205,30 @@ to manage group membership and broadcast notifications. It owns an
 `ILogger<SystemNotificationGroup>`; its log messages are defined as `ILogger`
 extension methods in the partial `SystemNotificationGroupLogMessages` class
 using `[LoggerMessage]` source generation.
+
+Authenticated clients can send global chat with
+`connection.invoke("SendChatMessage", message)`. The hub rejects blank messages
+and messages longer than 500 UTF-16 code units, and the existing hub rate limit
+applies. Before broadcasting user chat, `SystemNotificationGroup` passes the
+text through its injected `IChatMessageProcessor`. The default implementation
+converts standalone ASCII
+emoticons such as `:)`, `:-D`, `;)`, `:|`, and `<3` into emoji. Emoticons must be
+separated from other text by whitespace, so URLs and other tokens are left
+alone. Server announcements are sent as written.
+Every connection in `SystemNotification`, including the sender,
+receives `ChatMessage` with a single JSON object, for example
+`{ "sender": "alice", "message": "Hello everyone!", "severity": "normal" }`. Register with
+`connection.on("ChatMessage", ({ sender, message }) => { /* handle chat */ })`.
+The sender is the authenticated username. Clients should ignore unknown fields
+so the payload can be extended.
+Server code can inject `ISystemNotificationGroup` and call
+`BroadcastChatMessageAsync(message)` to broadcast without a client invocation.
+Those messages use the same event with `null` as the `sender`. Pass
+`ChatMessageSeverity.Important` as the second argument to send an `"important"`
+announcement, which the chat panel renders in red. Player messages and ordinary
+announcements use `"normal"`. Missing or unrecognized severity strings render
+normally.
+
 Use this application hub for realtime communication and additional groups for
 feature-specific audiences, keeping feature logic in separate services.
 When deploying behind

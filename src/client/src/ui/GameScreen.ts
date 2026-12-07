@@ -1,6 +1,11 @@
 import { Application, Container } from "pixi.js";
 import type { Ticker } from "pixi.js";
+import "pixi.js/events";
 import type { ServerConnectionState } from "../network/ServerConnectionState.js";
+import type { ChatPanel } from "./ChatPanel.js";
+import { ChatTextSize } from "./ClientOptions.js";
+import type { ClientOptions } from "./ClientOptions.js";
+import { OptionsPanel } from "./OptionsPanel.js";
 import { ServerStatusComponent } from "./ServerStatusComponent.js";
 import { UIScreen } from "./UIScreen.js";
 
@@ -9,21 +14,28 @@ export class GameScreen {
   readonly uiLayer = new Container();
   readonly uiScreen: UIScreen;
   private readonly app: Application;
+  private readonly chat: ChatPanel;
   private readonly serverStatus = new ServerStatusComponent();
+  private readonly optionsPanel: OptionsPanel;
 
-  private constructor(app: Application, uiScreen: UIScreen) {
+  private constructor(app: Application, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions) {
     this.app = app;
+    this.chat = chat;
+    const textSize = options.getChatTextSize();
+    if (textSize !== ChatTextSize.Default) chat.setTextSize(textSize);
+    options.onChatTextSizeChanged(size => chat.setTextSize(size));
+    this.optionsPanel = new OptionsPanel(options, () => chat.endEditing());
     this.uiScreen = uiScreen;
     this.gameLayer.label = "Game components";
     this.uiLayer.label = "UI components";
-    this.uiLayer.addChild(this.uiScreen, this.serverStatus);
+    this.uiLayer.addChild(this.uiScreen, this.chat, this.serverStatus, this.optionsPanel);
     this.app.stage.addChild(this.gameLayer, this.uiLayer);
     this.app.renderer.on("resize", this.layout);
     this.app.ticker.add(this.update);
     this.layout();
   }
 
-  static async create(host: HTMLElement, uiScreen: UIScreen): Promise<GameScreen> {
+  static async create(host: HTMLElement, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions): Promise<GameScreen> {
     const app = new Application();
 
     await app.init({
@@ -38,7 +50,7 @@ export class GameScreen {
     app.canvas.setAttribute("aria-description", "Not connected to WebGame.Server.");
     host.appendChild(app.canvas);
 
-    return new GameScreen(app, uiScreen);
+    return new GameScreen(app, uiScreen, chat, options);
   }
 
   setConnectionState(state: ServerConnectionState): void {
@@ -53,7 +65,9 @@ export class GameScreen {
 
   private readonly layout = (): void => {
     this.uiScreen.layout(this.app.screen.width, this.app.screen.height);
+    this.chat.layout(this.app.screen.width, this.app.screen.height);
     this.serverStatus.layout(this.app.screen.width);
+    this.optionsPanel.layout(this.app.screen.width, this.app.screen.height);
   };
 
   private readonly update = (ticker: Ticker): void => {

@@ -1,3 +1,5 @@
+using WebGame.Server.Services.Chat;
+
 namespace WebGame.Server.Groups;
 
 internal static class ExtensionMethods {
@@ -6,6 +8,7 @@ internal static class ExtensionMethods {
 		this IServiceCollection services
 	) {
 		return services
+			.AddEmojiChatProcessor()
 			.AddSingleton<ISystemNotificationGroup, SystemNotificationGroup>();
 	}
 }

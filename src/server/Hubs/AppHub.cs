@@ -18,6 +18,14 @@ internal sealed class AppHub : Hub {
 
 	public bool Ping() => !Context.ConnectionAborted.IsCancellationRequested;
 
+	public Task SendChatMessage( string message ) {
+		if( string.IsNullOrWhiteSpace( message ) || message.Length > 500 ) {
+			throw new HubException( "Chat messages must contain non-whitespace text and be at most 500 characters." );
+		}
+
+		return _systemNotifications.BroadcastChatMessageAsync( message, GetUserName() );
+	}
+
 	public override async Task OnConnectedAsync() {
 		string userName = GetUserName();
 		_logger.ClientConnected( Context.ConnectionId, userName );

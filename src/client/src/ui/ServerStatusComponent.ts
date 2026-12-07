@@ -47,7 +47,7 @@ export class ServerStatusComponent extends Container {
   }
 
   layout(screenWidth: number): void {
-    this.position.set(screenWidth - 32, 32);
+    this.position.set(screenWidth - 72, 32);
   }
 
   setConnectionState(state: ServerConnectionState): void {
@@ -70,7 +70,9 @@ export class ServerStatusComponent extends Container {
   }
 
   private get pingText(): string {
-    if (this.averagePing !== undefined) return `Average ping: ${Math.round(this.averagePing)} ms`;
+    if (this.averagePing !== undefined) {
+      return `Average ping: ${Math.round(this.averagePing)} ms`
+    };
     return this.state === "connected" ? "Measuring ping..." : "Ping unavailable";
   }
 
