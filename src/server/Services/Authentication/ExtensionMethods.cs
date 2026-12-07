@@ -7,8 +7,7 @@ internal static class ExtensionMethods {
 
 	public static IServiceCollection AddAuthentication(
 		this IServiceCollection services,
-		IConfiguration configuration,
-		IWebHostEnvironment environment
+		IConfiguration configuration
 	) {
 		IConfigurationSection authenticationSection = configuration.GetSection( AuthenticationOptions.Section );
 		AuthenticationOptions authenticationOptions = authenticationSection.Get<AuthenticationOptions>()
@@ -16,9 +15,6 @@ internal static class ExtensionMethods {
 
 		switch( authenticationOptions.Provider ) {
 			case DevelopmentAuthenticationOptions.Section:
-				if( !environment.IsDevelopment() ) {
-					throw new InvalidOperationException( "Development authentication requires the Development environment." );
-				}
 				IConfigurationSection developmentAuthenticationSection = authenticationSection.GetSection( DevelopmentAuthenticationOptions.Section );
 				DevelopmentAuthenticationOptions developmentAuthenticationOptions = developmentAuthenticationSection.Get<DevelopmentAuthenticationOptions>()
 					?? throw new InvalidOperationException( "Missing Development Authentication configuration." );

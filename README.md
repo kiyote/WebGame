@@ -94,7 +94,9 @@ than redirecting to sign-in. Client JavaScript and CSS remain public, as does
 `/api/health`. `Authentication:Provider` selects `Development` or `Cognito`.
 It defaults to `Development` in the Development environment and `Cognito`
 elsewhere. Startup registers the selected provider through
-`AddDevelopmentAuthentication` or `AddCognitoAuthentication`.
+`AddDevelopmentAuthentication` or `AddCognitoAuthentication`. Only the
+Development provider exposes `/login` and `/signup`; Cognito returns HTTP 404
+for both URLs.
 
 **Development:** `/login` requires HTTPS and uses antiforgery protection and
 `no-store`. Set `Authentication__Development__CredentialsFile` to an absolute

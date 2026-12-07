@@ -3,9 +3,8 @@ using System.Security.Claims;
 using System.Text.Json;
 using Isopoh.Cryptography.Argon2;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using WebGame.Server.Services.Authentication.Development;
 
-namespace WebGame.Server.Services;
+namespace WebGame.Server.Services.Authentication.Development;
 
 internal sealed class DevelopmentAuthenticationService {
 
@@ -39,7 +38,9 @@ internal sealed class DevelopmentAuthenticationService {
 		if( entry is null ) {
 			return null;
 		}
-		if( entry.PasswordHash is null || !entry.PasswordHash.StartsWith( "$argon2id$v=19$", StringComparison.Ordinal ) ) {
+		if( entry.PasswordHash is null
+			|| !entry.PasswordHash.StartsWith( "$argon2id$v=19$", StringComparison.Ordinal )
+		) {
 			throw new InvalidOperationException( "Development credentials must use Argon2id v19 password hashes." );
 		}
 		if( !Argon2.Verify( entry.PasswordHash, password ) ) {

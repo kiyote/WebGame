@@ -18,8 +18,7 @@ internal static class Program {
 		_ = builder.Services
 			.AddGroups()
 			.AddAuthentication(
-				builder.Configuration,
-				builder.Environment
+				builder.Configuration
 			);
 
 		WebApplication app = builder.Build();

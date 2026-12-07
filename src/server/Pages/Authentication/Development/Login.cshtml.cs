@@ -4,17 +4,17 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using WebGame.Server.Services;
+using WebGame.Server.Services.Authentication.Development;
 
-namespace WebGame.Server.Pages;
+namespace WebGame.Server.Pages.Authentication.Development;
 
 [ResponseCache( Location = ResponseCacheLocation.None, NoStore = true )]
 [RequireHttps]
-internal sealed class SignUpModel : PageModel {
+internal sealed class LoginModel : PageModel {
 
 	private readonly DevelopmentAuthenticationService _authentication;
 
-	public SignUpModel(
+	public LoginModel(
 		DevelopmentAuthenticationService authentication
 	) {
 		_authentication = authentication;
@@ -30,12 +30,6 @@ internal sealed class SignUpModel : PageModel {
 	[StringLength( 1024, ErrorMessage = "Use a password of 1024 characters or fewer." )]
 	public string Password { get; set; } = string.Empty;
 
-	[BindProperty]
-	[Required( ErrorMessage = "Confirm your password." )]
-	[StringLength( 1024, ErrorMessage = "Use a password of 1024 characters or fewer." )]
-	[Compare( nameof( Password ), ErrorMessage = "The passwords do not match." )]
-	public string ConfirmPassword { get; set; } = string.Empty;
-
 	public IActionResult OnGet() {
 		return User.Identity?.IsAuthenticated == true
 			? LocalRedirect( "/" )
@@ -43,16 +37,13 @@ internal sealed class SignUpModel : PageModel {
 	}
 
 	public async Task<IActionResult> OnPostAsync() {
-		if( User.Identity?.IsAuthenticated == true ) {
-			return LocalRedirect( "/" );
-		}
 		if( !ModelState.IsValid ) {
 			return Page();
 		}
 
-		ClaimsPrincipal? user = _authentication.Register( UserName, Password );
+		ClaimsPrincipal? user = _authentication.Authenticate( UserName, Password );
 		if( user is null ) {
-			ModelState.AddModelError( nameof( UserName ), "That username is already in use." );
+			ModelState.AddModelError( string.Empty, "Invalid username or password." );
 			return Page();
 		}
 

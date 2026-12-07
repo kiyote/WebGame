@@ -1,0 +1,38 @@
+@page "/signup"
+@model WebGame.Server.Pages.Authentication.Development.SignUpModel
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign up - WebGame</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+
+<body class="login-page">
+  <main class="login-panel">
+    <h1>Sign up for WebGame</h1>
+    <p>Development-only sign-up. Choose a username and password.</p>
+    <form method="post" action="/signup" asp-antiforgery="true">
+      <div asp-validation-summary="All" role="alert"></div>
+      <div class="login-field">
+        <label asp-for="UserName">Username</label>
+        <input asp-for="UserName" autocomplete="username" maxlength="64" required>
+      </div>
+      <div class="login-field">
+        <label asp-for="Password">Password</label>
+        <input asp-for="Password" type="password" autocomplete="new-password" maxlength="1024" required>
+      </div>
+      <div class="login-field">
+        <label asp-for="ConfirmPassword">Confirm password</label>
+        <input asp-for="ConfirmPassword" type="password" autocomplete="new-password" maxlength="1024" required>
+      </div>
+      <button type="submit">Sign up</button>
+    </form>
+    <p>Already have an account? <a href="/login">Sign in</a></p>
+  </main>
+</body>
+
+</html>

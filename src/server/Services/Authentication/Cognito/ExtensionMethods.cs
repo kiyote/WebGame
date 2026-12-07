@@ -21,15 +21,16 @@ internal static class ExtensionMethods {
 		) {
 			throw new InvalidOperationException( $"'Authority' must be an HTTPS issuer URL." );
 		}
-		if( string.IsNullOrWhiteSpace( cognito.ClientId ) || string.IsNullOrWhiteSpace( cognito.ClientSecret ) ) {
+		if( string.IsNullOrWhiteSpace( cognito.ClientId )
+			|| string.IsNullOrWhiteSpace( cognito.ClientSecret )
+		) {
 			throw new InvalidOperationException( "Cognito requires Authentication:Cognito:ClientId and Authentication:Cognito:ClientSecret." );
 		}
 
 		_ = services.Configure<RazorPagesOptions>(
-				options => {
-					options.Conventions.AddPageRouteModelConvention( "/Login", model => model.Selectors.Clear() );
-					options.Conventions.AddPageRouteModelConvention( "/SignUp", model => model.Selectors.Clear() );
-				}
+				options => options.Conventions.AddFolderRouteModelConvention(
+					"/Authentication/Development", model => model.Selectors.Clear()
+				)
 			)
 			.AddSessionAuthentication(
 				CognitoSessionScheme,
@@ -87,16 +88,6 @@ internal static class ExtensionMethods {
 
 		context.Principal = new ClaimsPrincipal( identity );
 		return Task.CompletedTask;
-	}
-
-	private static string GetRequiredSetting(
-		IConfigurationSection configuration,
-		string key
-	) {
-		string? value = configuration[ key ];
-		return !string.IsNullOrWhiteSpace( value )
-			? value
-			: throw new InvalidOperationException( $"Missing required setting '{configuration.Path}:{key}'." );
 	}
 
 	private static AuthenticationBuilder AddSessionAuthentication(
