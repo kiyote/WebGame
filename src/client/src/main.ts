@@ -1,7 +1,7 @@
 import { ServerConnection } from "./network/ServerConnection.js";
+import { ConnectButton } from "./ui/ConnectButton.js";
 import { GameScreen } from "./ui/GameScreen.js";
 import { ScreenTitle } from "./ui/ScreenTitle.js";
-import { ServerStatusComponent } from "./ui/ServerStatusComponent.js";
 import { SystemNotificationComponent } from "./ui/SystemNotificationComponent.js";
 import { UIScreen } from "./ui/UIScreen.js";
 
@@ -13,20 +13,23 @@ try {
   }
 
   const uiScreen = new UIScreen();
-  const serverStatusComponent = new ServerStatusComponent();
+  const connectButton = new ConnectButton();
   const systemNotificationComponent = new SystemNotificationComponent();
   uiScreen.attach(new ScreenTitle());
-  uiScreen.attach(serverStatusComponent);
+  uiScreen.attach(connectButton);
   uiScreen.attach(systemNotificationComponent);
-  await GameScreen.create(game, uiScreen);
+  const gameScreen = await GameScreen.create(game, uiScreen);
   const connection = new ServerConnection({
-    onStateChanged: (state) => serverStatusComponent.setConnectionState(state),
+    onStateChanged: (state) => {
+      gameScreen.setConnectionState(state);
+      connectButton.setConnectionState(state);
+    },
     onNotificationChanged: (message) => systemNotificationComponent.setSystemNotification(message),
+    onAveragePingChanged: (milliseconds) => gameScreen.setAveragePing(milliseconds),
   });
 
-  serverStatusComponent.setServerStatus("Not connected to WebGame.Server.");
   systemNotificationComponent.setSystemNotification("No system notifications received.");
-  serverStatusComponent.setConnectHandler(() => void connection.connect());
+  connectButton.setConnectHandler(() => void connection.connect());
 } catch (error) {
   console.error("Could not initialize WebGame.Client.", error);
 }

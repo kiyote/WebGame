@@ -31,13 +31,18 @@ is disabled as well.
 
 The client renders a responsive canvas with PixiJS 8 and uses `@pixi/ui` 2 for
 UI controls. Its starter screen includes a button to establish a SignalR
-connection to the server. Connection status is also mirrored in an accessible
-HTML live region. A second label displays the latest `SystemNotification`
+connection to the server. The upper-right connection status indicator is
+red before connecting, green when connected, and shows an unplugged icon
+while SignalR attempts to reconnect. PixiJS draws the indicator on the game
+canvas, whose accessible description includes the current connection status.
+Hover over the indicator to see the average of the last five SignalR round
+trips. The client samples immediately after connecting, then every three
+seconds after each probe completes, and clears the reading while reconnecting.
+A PixiJS label displays the latest `SystemNotification`
 event as readable text, such as "Client abc123 connected as alice." or
-"Client abc123 disconnected as alice.", and has its own accessible live region.
+"Client abc123 disconnected as alice."
 It initially displays "No system notifications received." and retains the last
-message until another arrives. Renderer initialization errors are displayed in
-HTML if the canvas cannot start.
+message until another arrives.
 
 TypeScript checks types without emitting JavaScript, and esbuild bundles the
 client and its npm dependencies into a browser ES module. Both are build-only
@@ -77,12 +82,12 @@ Development responses for HTML, JavaScript, and CSS use `Cache-Control: no-store
 to prevent cached markup from getting out of sync with rebuilt client code.
 If a browser still has assets cached from an earlier build, hard-refresh once
 with **Ctrl+Shift+R** after restarting the server. Production caching is unchanged.
-Client startup failures display an error in the status label and browser console.
+Client startup failures are logged to the browser console.
 
 Open <https://localhost:7000>. Unauthenticated visits to `/` or `/index.html`
 redirect to `/login`. Enter your development credentials and select **Sign in** to return to the
-main page, then select **Connect**. The status changes to
-**Connected to WebGame.Server.** only after the SignalR connection and handshake
+main page, then select **Connect**. The indicator turns green only after
+the SignalR connection and handshake
 succeed. The button is disabled while connecting and while connected. If the
 connection fails or closes, the button becomes **Reconnect**.
 
@@ -146,8 +151,9 @@ Cognito mode.
 Messages over an existing WebSocket do not renew the cookie, and ticket
 expiration does not automatically close an established SignalR connection.
 
-Reconnection is manual; the client does not retry automatically. A dropped
-connection can take about 30 seconds to be detected if the network disappears
+The client retries automatically after an established connection drops. If
+the retries are exhausted, use **Reconnect** to try again. A dropped connection
+can take about 30 seconds to be detected if the network disappears
 without closing the underlying connection (SignalR's default server timeout).
 
 The `AppHub` endpoint is `/hubs/app`. It uses

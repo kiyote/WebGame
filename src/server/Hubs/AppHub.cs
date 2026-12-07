@@ -16,6 +16,8 @@ internal sealed class AppHub : Hub {
 		_systemNotifications = systemNotifications;
 	}
 
+	public bool Ping() => !Context.ConnectionAborted.IsCancellationRequested;
+
 	public override async Task OnConnectedAsync() {
 		string userName = GetUserName();
 		_logger.ClientConnected( Context.ConnectionId, userName );

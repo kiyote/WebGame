@@ -2,6 +2,9 @@ import { HubConnectionBuilder, HubConnectionState, LogLevel } from "@microsoft/s
 import type { ServerConnectionCallbacks } from "./ServerConnectionCallbacks.js";
 import type { ServerConnectionState } from "./ServerConnectionState.js";
 
+const PING_INTERVAL_MS = 3000;
+const PING_SAMPLE_COUNT = 5;
+
 export class ServerConnection {
   private readonly connection = new HubConnectionBuilder()
     .withUrl("/hubs/app")
@@ -9,6 +12,8 @@ export class ServerConnection {
     .withAutomaticReconnect()
     .build();
   private readonly callbacks: ServerConnectionCallbacks;
+  private pingSession = 0;
+  private pingTimer: number | undefined;
 
   constructor(callbacks: ServerConnectionCallbacks) {
     this.callbacks = callbacks;
@@ -22,13 +27,13 @@ export class ServerConnection {
       this.callbacks.onNotificationChanged(`Too many requests. Try again in ${retryAfterMs} ms.`);
     });
     this.connection.onreconnecting(() => {
-      this.callbacks.onStateChanged("reconnecting");
+      this.setState("reconnecting");
     });
     this.connection.onreconnected(() => {
-      this.callbacks.onStateChanged("connected");
+      this.setState("connected");
     });
     this.connection.onclose((error?: Error) => {
-      this.callbacks.onStateChanged("disconnected");
+      this.setState("disconnected");
 
       if (error !== undefined) {
         console.error("The SignalR connection was lost.", error);
@@ -37,17 +42,43 @@ export class ServerConnection {
   }
 
   async connect(): Promise<void> {
-    this.callbacks.onStateChanged("connecting");
+    this.setState("connecting");
 
     try {
       await this.connection.start();
 
       if (this.connection.state === HubConnectionState.Connected) {
-        this.callbacks.onStateChanged("connected");
+        this.setState("connected");
       }
     } catch (error) {
-      this.callbacks.onStateChanged("failed");
+      this.setState("failed");
       console.error("Could not establish the SignalR connection.", error);
     }
+  }
+
+  private setState(state: ServerConnectionState): void {
+    window.clearTimeout(this.pingTimer);
+    const session = ++this.pingSession;
+    this.callbacks.onStateChanged(state);
+    if (state === "connected") {
+      void this.samplePing(session, []);
+    }
+  }
+
+  private async samplePing(session: number, samples: number[]): Promise<void> {
+    const started = performance.now();
+    try {
+      const reply = await this.connection.invoke<unknown>("Ping");
+      if (session !== this.pingSession) return;
+      if (reply === true) {
+        samples.push(performance.now() - started);
+        if (samples.length > PING_SAMPLE_COUNT) samples.shift();
+        this.callbacks.onAveragePingChanged(samples.reduce((sum, sample) => sum + sample, 0) / samples.length);
+      }
+    } catch (error) {
+      if (session !== this.pingSession) return;
+      console.warn("Could not measure SignalR ping.", error);
+    }
+    this.pingTimer = window.setTimeout(() => void this.samplePing(session, samples), PING_INTERVAL_MS);
   }
 }

@@ -39,12 +39,11 @@ test("redirects to login, signs in, and authenticates the game connection", asyn
   await page.getByLabel("Password").fill("webgame-test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("status", { name: "Server connection status" }))
-    .toHaveText("Not connected to WebGame.Server.");
+  const canvas = page.locator("canvas");
+  await expect(canvas).toHaveAttribute("aria-description", "Not connected to WebGame.Server.");
 
-  await page.locator("canvas").click({ position: { x: 480, y: 336 } });
-  await expect(page.getByRole("status", { name: "Server connection status" }))
-    .toHaveText("Connected to WebGame.Server.");
+  await canvas.click({ position: { x: 480, y: 336 } });
+  await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
 
   await page.goto("/login");
   await expect(page).toHaveURL("/");
