@@ -26,7 +26,7 @@ for (const width of [320, 960]) {
   });
 }
 
-test("redirects to login, signs in, and authenticates the game connection", async ({ page }) => {
+test("redirects to login and connects automatically after signing in", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login\?/);
   await expect(page.getByRole("heading", { name: "Sign in to WebGame" })).toBeVisible();
@@ -40,9 +40,6 @@ test("redirects to login, signs in, and authenticates the game connection", asyn
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/");
   const canvas = page.locator("canvas");
-  await expect(canvas).toHaveAttribute("aria-description", "Not connected to WebGame.Server.");
-
-  await canvas.click({ position: { x: 480, y: 336 } });
   await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
 
   await page.goto("/login");

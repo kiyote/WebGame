@@ -1,11 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, WebSocketRoute } from "@playwright/test";
 
-async function clickConnectionButton(page: Page): Promise<void> {
-  // Pixi controls are canvas hit areas, not DOM elements.
-  await page.locator("canvas").click({ position: { x: 480, y: 336 } });
-}
-
 async function indicatorPixel(page: Page, offset = 0, y = 32): Promise<number[]> {
   const viewport = page.viewportSize();
   if (viewport === null) throw new Error("The game test requires a viewport.");
@@ -37,15 +32,16 @@ function captureHistory(page: Page): Promise<Buffer> {
   return page.screenshot({ clip: chatHistoryClip });
 }
 
-test.beforeEach(async ({ page }) => {
+async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Username").fill("test-player");
   await page.getByLabel("Password").fill("webgame-test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/");
-});
+}
 
 test("does not cache development HTML, JavaScript, or CSS", async ({ page }) => {
+  await signIn(page);
   for (const path of ["/", "/js/main.js", "/styles.css"]) {
     const response = await page.request.get(path);
     expect(response.ok()).toBe(true);
@@ -54,6 +50,7 @@ test("does not cache development HTML, JavaScript, or CSS", async ({ page }) => 
 });
 
 test("reports startup errors when required markup is missing", async ({ page }) => {
+  await signIn(page);
   const consoleErrors: string[] = [];
   page.on("console", message => {
     if (message.type() === "error") {
@@ -65,72 +62,87 @@ test("reports startup errors when required markup is missing", async ({ page }) 
     const html = await response.text();
     await route.fulfill({
       response,
-      body: html.replace('<main id="game" aria-label="WebGame.Client"></main>', ""),
+      body: html.replace('id="game"', 'id="missing-game"'),
     });
   });
   await page.goto("/");
 
   await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("Could not initialize the game.");
   await expect.poll(() => consoleErrors.some(message =>
     message.includes("The game container is missing."))).toBe(true);
 });
 
-test("connects only when requested and prevents duplicate connections", async ({ page }) => {
+test("shows Connecting before JavaScript loads and until the game is connected", async ({ page }) => {
   let negotiations = 0;
+  const scriptGate = Promise.withResolvers<void>();
   const negotiationGate = Promise.withResolvers<void>();
 
+  await page.route("**/js/main.js", async route => {
+    await scriptGate.promise;
+    await route.continue();
+  });
   await page.route("**/hubs/app/negotiate?**", async route => {
     negotiations++;
     await negotiationGate.promise;
     await route.continue();
   });
-  await page.goto("/");
-
   const canvas = page.locator("canvas");
+  const status = page.getByRole("status");
 
-  await expect(canvas).toHaveAttribute("aria-description", "Not connected to WebGame.Server.");
-  await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([17, 24, 39, 255]);
-  for (const viewport of [{ width: 480, height: 640 }, { width: 960, height: 640 }]) {
-    await page.setViewportSize(viewport);
-    await expect(canvas).toHaveCSS("width", `${viewport.width}px`);
-    await expect.poll(() => indicatorPixel(page)).toEqual([248, 113, 113, 255]);
+  const signedIn = signIn(page);
+  try {
+    await expect(page).toHaveURL("/");
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText("Connecting...");
+    await expect(canvas).toHaveCount(0);
+
+    scriptGate.resolve();
+    await signedIn;
+    await expect(canvas).toHaveAttribute("aria-description", "Connecting to WebGame.Server...");
+    await expect.poll(() => negotiations).toBe(1);
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText("Connecting...");
+    await expect(canvas).toBeHidden();
+    await expect(page.getByRole("button", { name: "Reconnect" })).toBeHidden();
+    for (const viewport of [{ width: 480, height: 640 }, { width: 960, height: 640 }]) {
+      await page.setViewportSize(viewport);
+      await expect(canvas).toHaveCSS("width", `${viewport.width}px`);
+      await expect(status).toBeInViewport();
+    }
+    expect(negotiations).toBe(1);
+  } finally {
+    scriptGate.resolve();
+    negotiationGate.resolve();
   }
-  expect(negotiations).toBe(0);
 
-  await clickConnectionButton(page);
-  await expect(canvas).toHaveAttribute("aria-description", "Connecting to WebGame.Server...");
-  await expect.poll(() => negotiations).toBe(1);
-  await clickConnectionButton(page);
-  expect(negotiations).toBe(1);
-
-  negotiationGate.resolve();
+  await expect(status).toBeHidden();
+  await expect(canvas).toBeVisible();
   await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   await expect.poll(() => indicatorPixel(page)).toEqual([74, 222, 128, 255]);
-  await clickConnectionButton(page);
   expect(negotiations).toBe(1);
 });
 
 test("can retry after a failed connection", async ({ page }) => {
   await page.route("**/hubs/app/negotiate?**", route =>
     route.fulfill({ status: 503, body: "Unavailable" }));
-  await page.goto("/");
+  await signIn(page);
 
   const canvas = page.locator("canvas");
 
-  await expect(canvas).toHaveAttribute("aria-description", "Not connected to WebGame.Server.");
-  await clickConnectionButton(page);
-  await expect(canvas).toHaveAttribute("aria-description", "Unable to connect to WebGame.Server.");
+  await expect(page.getByRole("status")).toHaveText("Unable to connect to the server.");
+  await expect(canvas).toBeHidden();
 
   await page.unroute("**/hubs/app/negotiate?**");
-  await clickConnectionButton(page);
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(canvas).toBeVisible();
   await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
 });
 
 test("shows measured average ping in the canvas tooltip only on hover", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   const canvas = page.locator("canvas");
-  await clickConnectionButton(page);
   await expect(canvas).toHaveAttribute("aria-description", /Average ping: \d+ ms$/);
 
   const background = [17, 24, 39, 255];
@@ -148,9 +160,8 @@ test("shows the unplugged icon while reconnecting after a connection loss", asyn
   await page.routeWebSocket("**/hubs/app?**", client => {
     sockets.push({ client, server: client.connectToServer() });
   });
-  await page.goto("/");
+  await signIn(page);
   const canvas = page.locator("canvas");
-  await clickConnectionButton(page);
   await expect(canvas).toHaveAttribute("aria-description", /Average ping: \d+ ms$/);
 
   const socket = sockets[0];
@@ -182,10 +193,9 @@ test("shows the unplugged icon while reconnecting after a connection loss", asyn
 });
 
 test("shows the latest system notification without changing connection status", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   const canvas = page.locator("canvas");
 
-  await clickConnectionButton(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   const initial = await page.screenshot({ clip: chatStatusClip });
 
@@ -195,7 +205,6 @@ test("shows the latest system notification without changing connection status", 
     otherServer = client.connectToServer();
   });
   await otherPage.goto("/");
-  await clickConnectionButton(otherPage);
   await expect.poll(() => canvasPixel(otherPage, 18, 365)).toEqual([31, 41, 55, 255]);
   await expect.poll(async () => (await page.screenshot({ clip: chatStatusClip })).equals(initial)).toBe(false);
   expect((await otherPage.screenshot({ clip: chatStatusClip })).equals(initial)).toBe(true);
@@ -216,11 +225,10 @@ test("collapses chat to live notifications and restores history and the draft", 
     socket = client;
     client.connectToServer();
   });
-  await page.goto("/");
+  await signIn(page);
   const canvas = page.locator("canvas");
   const input = page.getByRole("textbox", { name: "Chat message" });
   const panelFill = [31, 41, 55, 255];
-  await clickConnectionButton(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual(panelFill);
   expect((await canvasPixel(page, 28, 334))[0]).toBeGreaterThan(200);
   expect((await canvasPixel(page, 28, 330))[0]).toBeLessThan(100);
@@ -257,15 +265,13 @@ test("collapses chat to live notifications and restores history and the draft", 
 });
 
 test("sends chat to both clients and keeps focus in the fixed-width input", async ({ page }) => {
-  await page.goto("/");
-  await clickConnectionButton(page);
+  await signIn(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   const input = page.locator('input[aria-label="Chat message"]');
   await expect(input).toHaveCount(0);
 
   const otherPage = await page.context().newPage();
   await otherPage.goto("/");
-  await clickConnectionButton(otherPage);
   await expect.poll(() => canvasPixel(otherPage, 18, 365)).toEqual([31, 41, 55, 255]);
   const emptyHistory = await captureHistory(page);
 
@@ -313,8 +319,7 @@ test("opens Options, resizes chat text by 50 percent, and restores the saved siz
     socket = client;
     client.connectToServer();
   });
-  await page.goto("/");
-  await clickConnectionButton(page);
+  await signIn(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   const sendSampleMessage = (): void => {
     if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
@@ -369,7 +374,6 @@ test("opens Options, resizes chat text by 50 percent, and restores the saved siz
 
   socket = undefined;
   await page.reload();
-  await clickConnectionButton(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   sendSampleMessage();
   await expect.poll(chatTextWidth).toBe(largeWidth);
@@ -387,6 +391,7 @@ test("opens Options, resizes chat text by 50 percent, and restores the saved siz
 });
 
 test("widens the chat window by 50 percent and restores the saved width", async ({ page }) => {
+  await signIn(page);
   const canvas = page.locator("canvas");
   const gear = { x: 928, y: 32 };
   const close = { x: 480, y: 432 };
@@ -398,7 +403,6 @@ test("widens the chat window by 50 percent and restores the saved width", async 
     expect(await canvasPixel(page, right + 2, 400)).toEqual(canvasFill);
   };
 
-  await clickConnectionButton(page);
   const defaultWidth = 384;
   await expectChatWidth(defaultWidth);
   await canvas.click({ position: gear });
@@ -415,7 +419,6 @@ test("widens the chat window by 50 percent and restores the saved width", async 
   await expect(input).toHaveValue("");
 
   await page.reload();
-  await clickConnectionButton(page);
   await expectChatWidth(defaultWidth * 1.5);
   await page.setViewportSize({ width: 480, height: 640 });
   await expect.poll(() => canvasPixel(page, 466, 460)).toEqual(panelFill);
@@ -430,7 +433,6 @@ test("widens the chat window by 50 percent and restores the saved width", async 
   await expectChatWidth(defaultWidth);
 
   await page.reload();
-  await clickConnectionButton(page);
   await expectChatWidth(defaultWidth);
 });
 
@@ -440,8 +442,7 @@ test("renders only important system chat in red", async ({ page }) => {
     socket = client;
     client.connectToServer();
   });
-  await page.goto("/");
-  await clickConnectionButton(page);
+  await signIn(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
 
@@ -482,8 +483,7 @@ test("keeps only the latest 100 chat messages and scrolls to the latest", async 
     socket = client;
     client.connectToServer();
   });
-  await page.goto("/");
-  await clickConnectionButton(page);
+  await signIn(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
 

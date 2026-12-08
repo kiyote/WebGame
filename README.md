@@ -102,10 +102,9 @@ Client startup failures are logged to the browser console.
 
 Open <https://localhost:7000>. Unauthenticated visits to `/` or `/index.html`
 redirect to `/login`. Enter your development credentials and select **Sign in** to return to the
-main page, then select **Connect**. The indicator turns green only after
-the SignalR connection and handshake
-succeed. The button is disabled while connecting and hidden once connected.
-If the connection fails or closes, the connection screen offers **Reconnect**.
+main page, where **Connecting...** is shown while the client connects automatically.
+The game UI appears after the SignalR handshake succeeds. If the initial connection
+fails or the connection closes, the connection screen offers **Reconnect**.
 
 ### Authentication
 

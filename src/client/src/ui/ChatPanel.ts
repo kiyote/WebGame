@@ -1,12 +1,12 @@
-import { FancyButton, Input, ScrollBox } from "@pixi/ui";
-import { Container, Graphics, Rectangle, Text } from "pixi.js";
+import { FancyButton, ScrollBox } from "@pixi/ui";
+import { Container, Graphics, Text } from "pixi.js";
 import type { FederatedPointerEvent } from "pixi.js";
 import type { ChatMessage } from "../network/ChatMessage.js";
 import type { ServerConnectionState } from "../network/ServerConnectionState.js";
+import { ChatInput } from "./ChatInput.js";
 import { ChatTextSize, ChatWindowSize } from "./ClientOptions.js";
 
 const HISTORY_LIMIT = 100;
-const MESSAGE_LIMIT = 500;
 const PANEL_WIDTH = 384;
 const PANEL_HEIGHT = 284;
 const PADDING = 12;
@@ -26,72 +26,6 @@ const INPUT_WIDTH = 280;
 const INPUT_HEIGHT = 36;
 const CHAT_FONT_SIZE = 15;
 const STATUS_FONT_SIZE = 13;
-
-class ChatInput extends Input {
-  private readonly background: Graphics;
-
-  constructor(submit: () => void) {
-    const background = new Graphics().roundRect(0, 0, INPUT_WIDTH, INPUT_HEIGHT, 6).fill("#111827").stroke("#4b5563");
-    super({
-      bg: background,
-      textStyle: { fontFamily: "system-ui", fontSize: CHAT_FONT_SIZE, fill: "#f9fafb" },
-      padding: 8,
-      placeholder: "Type a message",
-      maxLength: MESSAGE_LIMIT,
-      addMask: true,
-      inputAttributes: { "aria-label": "Chat message", enterkeyhint: "send" },
-    });
-    this.background = background;
-    this.submit = submit;
-    this.hitArea = new Rectangle(0, 0, INPUT_WIDTH, INPUT_HEIGHT);
-  }
-
-  private readonly submit: () => void;
-
-  focus(): void {
-    // Treat a Send press as part of editing, not an outside click that dismisses the keyboard.
-    this.lastPressTime = performance.now();
-    if (this.editing) {
-      this.input?.focus();
-    } else {
-      this._startEditing();
-    }
-  }
-
-  blur(): void {
-    this.stopEditing();
-  }
-
-  setInputWidth(width: number): void {
-    this.background.clear().roundRect(0, 0, width, INPUT_HEIGHT, 6).fill("#111827").stroke("#4b5563");
-    this.hitArea = new Rectangle(0, 0, width, INPUT_HEIGHT);
-    this.updateInputMaskSize();
-    this.align();
-  }
-
-  setFontSize(fontSize: number): void {
-    if (this.inputField) {
-      this.inputField.style.fontSize = fontSize;
-      if (this._cursor) this._cursor.height = this.inputField.height * 0.8;
-    }
-    if (this.placeholder) this.placeholder.style.fontSize = fontSize;
-    this.padding = [fontSize > CHAT_FONT_SIZE ? 4 : 8, 8];
-    this.updateInputMaskSize();
-    this.align();
-  }
-
-  protected override onKeyDown(event: KeyboardEvent): void {
-    // The stock Enter handler ends editing; blur and Escape must not send.
-    if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
-      if (!this.composing && !event.isComposing && event.keyCode !== 229) {
-        event.preventDefault();
-        this.submit();
-      }
-    } else {
-      super.onKeyDown(event);
-    }
-  }
-}
 
 export class ChatPanel extends Container {
   private readonly background = new Graphics();
@@ -128,7 +62,7 @@ export class ChatPanel extends Container {
   });
   private readonly scrollThumb = new Graphics({ eventMode: "static", cursor: "grab" });
   private scrollDrag: { pointerId: number; grabOffset: number } | undefined;
-  private readonly input = new ChatInput(() => void this.submit());
+  private readonly input = new ChatInput(() => void this.submit(), INPUT_WIDTH, INPUT_HEIGHT, CHAT_FONT_SIZE);
   private readonly sendButton = new FancyButton({
     defaultView: new Graphics().roundRect(0, 0, 72, INPUT_HEIGHT, 6).fill("#2563eb"),
     hoverView: new Graphics().roundRect(0, 0, 72, INPUT_HEIGHT, 6).fill("#3b82f6"),
