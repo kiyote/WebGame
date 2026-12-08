@@ -24,6 +24,11 @@ export class GameScreen {
     const textSize = options.getChatTextSize();
     if (textSize !== ChatTextSize.Default) chat.setTextSize(textSize);
     options.onChatTextSizeChanged(size => chat.setTextSize(size));
+    chat.setWindowSize(options.getChatWindowSize());
+    options.onChatWindowSizeChanged(size => {
+      chat.setWindowSize(size);
+      chat.layout(app.screen.width, app.screen.height);
+    });
     this.optionsPanel = new OptionsPanel(options, () => chat.endEditing());
     this.uiScreen = uiScreen;
     this.gameLayer.label = "Game components";

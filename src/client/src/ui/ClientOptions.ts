@@ -5,11 +5,21 @@ export const ChatTextSize = {
 
 export type ChatTextSize = (typeof ChatTextSize)[keyof typeof ChatTextSize];
 
+export const ChatWindowSize = {
+  Default: "default",
+  Wide: "wide",
+} as const;
+
+export type ChatWindowSize = (typeof ChatWindowSize)[keyof typeof ChatWindowSize];
+
 const CHAT_TEXT_SIZE_KEY = "webgame.options.chatTextSize";
+const CHAT_WINDOW_SIZE_KEY = "webgame.options.chatWindowSize";
 
 export class ClientOptions {
-  private chatTextSize = this.loadChatTextSize();
+  private chatTextSize = this.loadSize(CHAT_TEXT_SIZE_KEY, "chat text size", ChatTextSize.Default, ChatTextSize.Large);
+  private chatWindowSize = this.loadSize(CHAT_WINDOW_SIZE_KEY, "chat window size", ChatWindowSize.Default, ChatWindowSize.Wide);
   private readonly chatTextSizeListeners = new Set<(size: ChatTextSize) => void>();
+  private readonly chatWindowSizeListeners = new Set<(size: ChatWindowSize) => void>();
 
   getChatTextSize(): ChatTextSize {
     return this.chatTextSize;
@@ -18,12 +28,7 @@ export class ClientOptions {
   setChatTextSize(size: ChatTextSize): void {
     if (size === this.chatTextSize) return;
     this.chatTextSize = size;
-    try {
-      window.localStorage.setItem(CHAT_TEXT_SIZE_KEY, size);
-    } catch (error) {
-      if (!(error instanceof DOMException)) throw error;
-      console.warn("Could not save the chat text size.", error);
-    }
+    this.saveSize(CHAT_TEXT_SIZE_KEY, "chat text size", size);
     for (const listener of this.chatTextSizeListeners) listener(size);
   }
 
@@ -31,15 +36,40 @@ export class ClientOptions {
     this.chatTextSizeListeners.add(listener);
   }
 
-  private loadChatTextSize(): ChatTextSize {
+  getChatWindowSize(): ChatWindowSize {
+    return this.chatWindowSize;
+  }
+
+  setChatWindowSize(size: ChatWindowSize): void {
+    if (size === this.chatWindowSize) return;
+    this.chatWindowSize = size;
+    this.saveSize(CHAT_WINDOW_SIZE_KEY, "chat window size", size);
+    for (const listener of this.chatWindowSizeListeners) listener(size);
+  }
+
+  onChatWindowSizeChanged(listener: (size: ChatWindowSize) => void): void {
+    this.chatWindowSizeListeners.add(listener);
+  }
+
+  private saveSize(key: string, label: string, size: string): void {
     try {
-      const value = window.localStorage.getItem(CHAT_TEXT_SIZE_KEY);
-      if (value === ChatTextSize.Large || value === ChatTextSize.Default) return value;
-      if (value !== null) console.warn("Ignoring an invalid saved chat text size.");
+      window.localStorage.setItem(key, size);
     } catch (error) {
       if (!(error instanceof DOMException)) throw error;
-      console.warn("Could not read the saved chat text size.", error);
+      console.warn(`Could not save the ${label}.`, error);
     }
-    return ChatTextSize.Default;
+  }
+
+  private loadSize<T extends string>(key: string, label: string, defaultSize: T, alternateSize: T): T {
+    try {
+      const value = window.localStorage.getItem(key);
+      if (value === defaultSize) return defaultSize;
+      if (value === alternateSize) return alternateSize;
+      if (value !== null) console.warn(`Ignoring an invalid saved ${label}.`);
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      console.warn(`Could not read the saved ${label}.`, error);
+    }
+    return defaultSize;
   }
 }

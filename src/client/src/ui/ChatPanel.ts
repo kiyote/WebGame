@@ -3,13 +3,16 @@ import { Container, Graphics, Rectangle, Text } from "pixi.js";
 import type { FederatedPointerEvent } from "pixi.js";
 import type { ChatMessage } from "../network/ChatMessage.js";
 import type { ServerConnectionState } from "../network/ServerConnectionState.js";
-import { ChatTextSize } from "./ClientOptions.js";
+import { ChatTextSize, ChatWindowSize } from "./ClientOptions.js";
 
 const HISTORY_LIMIT = 100;
 const MESSAGE_LIMIT = 500;
 const PANEL_WIDTH = 384;
 const PANEL_HEIGHT = 284;
 const PADDING = 12;
+const TOGGLE_WIDTH = 32;
+const TOGGLE_HEIGHT = 24;
+const STATUS_Y = 244;
 const HISTORY_WIDTH = PANEL_WIDTH - 2 * PADDING;
 const HISTORY_HEIGHT = 180;
 const SCROLLBAR_INSET = 4;
@@ -25,9 +28,12 @@ const CHAT_FONT_SIZE = 15;
 const STATUS_FONT_SIZE = 13;
 
 class ChatInput extends Input {
+  private readonly background: Graphics;
+
   constructor(submit: () => void) {
+    const background = new Graphics().roundRect(0, 0, INPUT_WIDTH, INPUT_HEIGHT, 6).fill("#111827").stroke("#4b5563");
     super({
-      bg: new Graphics().roundRect(0, 0, INPUT_WIDTH, INPUT_HEIGHT, 6).fill("#111827").stroke("#4b5563"),
+      bg: background,
       textStyle: { fontFamily: "system-ui", fontSize: CHAT_FONT_SIZE, fill: "#f9fafb" },
       padding: 8,
       placeholder: "Type a message",
@@ -35,6 +41,7 @@ class ChatInput extends Input {
       addMask: true,
       inputAttributes: { "aria-label": "Chat message", enterkeyhint: "send" },
     });
+    this.background = background;
     this.submit = submit;
     this.hitArea = new Rectangle(0, 0, INPUT_WIDTH, INPUT_HEIGHT);
   }
@@ -53,6 +60,13 @@ class ChatInput extends Input {
 
   blur(): void {
     this.stopEditing();
+  }
+
+  setInputWidth(width: number): void {
+    this.background.clear().roundRect(0, 0, width, INPUT_HEIGHT, 6).fill("#111827").stroke("#4b5563");
+    this.hitArea = new Rectangle(0, 0, width, INPUT_HEIGHT);
+    this.updateInputMaskSize();
+    this.align();
   }
 
   setFontSize(fontSize: number): void {
@@ -80,6 +94,21 @@ class ChatInput extends Input {
 }
 
 export class ChatPanel extends Container {
+  private readonly background = new Graphics();
+  private panelWidth = PANEL_WIDTH;
+  private collapsed = false;
+  private readonly toggleIcon = new Graphics().moveTo(-5, -3).lineTo(0, 3).lineTo(5, -3)
+    .stroke({ color: "#f9fafb", width: 2, cap: "round", join: "round" });
+  private readonly toggle = new FancyButton({
+    label: "Collapse chat",
+    anchor: 0.5,
+    defaultView: new Graphics().roundRect(0, 0, TOGGLE_WIDTH, TOGGLE_HEIGHT, 6).fill("#334155"),
+    hoverView: new Graphics().roundRect(0, 0, TOGGLE_WIDTH, TOGGLE_HEIGHT, 6).fill("#475569"),
+    pressedView: new Graphics().roundRect(0, 0, TOGGLE_WIDTH, TOGGLE_HEIGHT, 6).fill("#1e293b"),
+    icon: this.toggleIcon,
+    defaultIconAnchor: 0,
+    x: TOGGLE_WIDTH / 2,
+  });
   private readonly history = new ScrollBox({
     type: "vertical",
     width: HISTORY_WIDTH,
@@ -161,21 +190,23 @@ export class ChatPanel extends Container {
       .on("pointerupoutside", releaseThumb)
       .on("pointercancel", releaseThumb);
     this.input.position.set(PADDING, 200);
-    this.status.position.set(PADDING, 244);
+    this.status.x = PADDING;
     this.sendButton.enabled = false;
     this.sendButton.onPress.connect(() => {
       this.input.focus();
       void this.submit();
     });
+    this.toggle.onPress.connect(() => this.toggleCollapsed());
+    this.drawBackground();
     this.addChild(
-      new Graphics().roundRect(0, 0, PANEL_WIDTH, PANEL_HEIGHT, 8).fill("#1f2937").stroke("#4b5563"),
+      this.toggle, this.background,
       this.history, this.input, this.sendButton, this.status,
     );
   }
 
   layout(screenWidth: number, screenHeight: number): void {
-    const scale = Math.max(0, Math.min(1, (screenWidth - 2 * PADDING) / PANEL_WIDTH,
-      (screenHeight - 2 * PADDING) / PANEL_HEIGHT));
+    const scale = Math.max(0, Math.min(1, (screenWidth - 2 * PADDING) / this.panelWidth,
+      (screenHeight - 2 * PADDING) / (PANEL_HEIGHT + TOGGLE_HEIGHT)));
     this.scale.set(scale);
     this.position.set(PADDING, screenHeight - PADDING - PANEL_HEIGHT * scale);
   }
@@ -192,30 +223,37 @@ export class ChatPanel extends Container {
     this.scrollDrag = undefined;
   }
 
+  setWindowSize(size: ChatWindowSize): void {
+    const width = size === ChatWindowSize.Wide ? PANEL_WIDTH * 1.5 : PANEL_WIDTH;
+    if (width === this.panelWidth) return;
+    this.panelWidth = width;
+    const extraWidth = width - PANEL_WIDTH;
+    const historyWidth = width - 2 * PADDING;
+    this.input.setInputWidth(INPUT_WIDTH + extraWidth);
+    this.sendButton.x = 336 + extraWidth;
+    this.scrollbar.x = historyWidth - SCROLLBAR_INSET - SCROLLBAR_WIDTH;
+    this.status.style.wordWrapWidth = historyWidth;
+    this.drawBackground();
+    this.reflowHistory(item => {
+      item.style.wordWrapWidth = historyWidth - HISTORY_LEFT_PADDING - HISTORY_RIGHT_PADDING;
+    }, historyWidth);
+  }
+
   setTextSize(size: ChatTextSize): void {
     this.fontScale = size === ChatTextSize.Large ? 1.5 : 1;
     const fontSize = CHAT_FONT_SIZE * this.fontScale;
     this.input.setFontSize(fontSize);
     if (this.sendButton.textView) this.sendButton.textView.style.fontSize = fontSize;
     this.status.style.fontSize = STATUS_FONT_SIZE * this.fontScale;
+    if (this.collapsed) this.drawBackground();
 
-    const scrollOffset = -this.history.scrollY;
-    const followLatest = scrollOffset >= this.historyScrollRange - 1;
-    const topItem = this.history.items.findLast(item => item.y <= scrollOffset);
-    const offsetFromItem = topItem === undefined ? 0 : scrollOffset - topItem.y;
-    for (const item of this.history.items) {
-      if (item instanceof Text) item.style.fontSize = fontSize;
-    }
-    this.history.list?.arrangeChildren();
-    this.history.resize(true);
-    const offset = followLatest ? this.historyScrollRange : (topItem?.y ?? 0) + offsetFromItem;
-    this.history.scrollToPosition({ y: Math.min(this.historyScrollRange, offset) });
-    this.updateScrollbar();
+    this.reflowHistory(item => { item.style.fontSize = fontSize; });
   }
 
   setNotification(message: string): void {
     this.notification = message;
     this.updateStatus();
+    if (this.collapsed) this.drawBackground();
   }
 
   addMessage({ sender, message, severity }: ChatMessage): void {
@@ -232,11 +270,47 @@ export class ChatPanel extends Container {
       style: {
         fontFamily: "system-ui", fontSize: CHAT_FONT_SIZE * this.fontScale,
         fill: sender === null && severity === "important" ? "#f87171" : "#f9fafb",
-        wordWrap: true, breakWords: true, wordWrapWidth: HISTORY_WIDTH - HISTORY_LEFT_PADDING - HISTORY_RIGHT_PADDING,
+        wordWrap: true, breakWords: true, wordWrapWidth: this.history.width - HISTORY_LEFT_PADDING - HISTORY_RIGHT_PADDING,
       },
     }));
     const bottom = -this.historyScrollRange;
     this.history.scrollToPosition({ y: -(followLatest ? bottom : Math.min(0, Math.max(bottom, scrollY))) });
+    this.updateScrollbar();
+  }
+
+  private toggleCollapsed(): void {
+    this.collapsed = !this.collapsed;
+    if (this.collapsed) this.endEditing();
+    this.history.visible = this.input.visible = this.sendButton.visible = !this.collapsed;
+    this.toggleIcon.rotation = this.collapsed ? Math.PI : 0;
+    this.toggle.label = this.collapsed ? "Expand chat" : "Collapse chat";
+    this.updateStatus();
+    this.drawBackground();
+  }
+
+  private drawBackground(): void {
+    const height = this.collapsed
+      ? Math.max(PANEL_HEIGHT - STATUS_Y + PADDING, Math.ceil(this.status.height) + 2 * PADDING)
+      : PANEL_HEIGHT;
+    const top = PANEL_HEIGHT - height;
+    this.toggle.y = top - TOGGLE_HEIGHT / 2;
+    this.status.y = this.collapsed ? top + PADDING : STATUS_Y;
+    this.background.clear().roundRect(0, top, this.panelWidth, height, 8).fill("#1f2937").stroke("#4b5563");
+  }
+
+  private reflowHistory(updateItem: (item: Text) => void, width = this.history.width): void {
+    const scrollOffset = -this.history.scrollY;
+    const followLatest = scrollOffset >= this.historyScrollRange - 1;
+    const topItem = this.history.items.findLast(item => item.y <= scrollOffset);
+    const offsetFromItem = topItem === undefined ? 0 : scrollOffset - topItem.y;
+    for (const item of this.history.items) {
+      if (item instanceof Text) updateItem(item);
+    }
+    this.history.list?.arrangeChildren();
+    if (width === this.history.width) this.history.resize(true);
+    else this.history.width = width;
+    const offset = followLatest ? this.historyScrollRange : (topItem?.y ?? 0) + offsetFromItem;
+    this.history.scrollToPosition({ y: Math.min(this.historyScrollRange, offset) });
     this.updateScrollbar();
   }
 
@@ -263,8 +337,9 @@ export class ChatPanel extends Container {
   }
 
   private updateStatus(): void {
-    this.status.text = this.error ?? this.notification;
-    this.status.style.fill = this.error === undefined ? "#d1d5db" : "#fca5a5";
+    const error = this.collapsed ? undefined : this.error;
+    this.status.text = error ?? this.notification;
+    this.status.style.fill = error === undefined ? "#d1d5db" : "#fca5a5";
   }
 
   private async submit(): Promise<void> {

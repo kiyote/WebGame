@@ -44,14 +44,18 @@ invisible browser field for keyboard input, paste, and text composition. The
 panel displays the latest 100 chat messages as `Sender: Message`. When the
 history overflows, drag the scrollbar or use the mouse wheel or touch scrolling.
 The latest connection notification appears beneath the entry field.
+Select the down arrow above the chat panel to collapse it to notifications only.
+Select the up arrow to restore the chat history and message entry.
 Press Enter or select **Send** to post; focus stays in the entry
 field. Server announcements appear under `Server`. Chat history is local to the
 page, and sending is disabled while reconnecting.
 Select the gear to the right of the connection indicator to open **Options**.
 Under **Chat Text Size**, **Large** enlarges the chat text by 50%, including
 messages already in the history. Select **Default** to restore the original
-size. Press Escape or select **Close** to dismiss the panel.
-The browser saves your choice locally and restores it on reload. It is not
+text size. Under **Chat Window Size**, **Wide** makes the chat panel 50% wider
+when space allows, without changing the text size. Select **Default** to
+restore the original width. Press Escape or select **Close** to dismiss the panel.
+The browser saves both choices locally and restores them on reload. They are not
 sent to the server. Client components use the shared `ClientOptions` instance
 to read or change preferences, for example
 `options.setChatTextSize(ChatTextSize.Large)`, without accessing storage directly.

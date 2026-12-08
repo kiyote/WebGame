@@ -210,6 +210,52 @@ test("shows the latest system notification without changing connection status", 
   await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
 });
 
+test("collapses chat to live notifications and restores history and the draft", async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket("**/hubs/app?**", client => {
+    socket = client;
+    client.connectToServer();
+  });
+  await page.goto("/");
+  const canvas = page.locator("canvas");
+  const input = page.getByRole("textbox", { name: "Chat message" });
+  const panelFill = [31, 41, 55, 255];
+  await clickConnectionButton(page);
+  await expect.poll(() => canvasPixel(page, 18, 365)).toEqual(panelFill);
+  expect((await canvasPixel(page, 28, 334))[0]).toBeGreaterThan(200);
+  expect((await canvasPixel(page, 28, 330))[0]).toBeLessThan(100);
+  const emptyHistory = await captureHistory(page);
+  const notification = await page.screenshot({ clip: chatStatusClip });
+
+  await canvas.click({ position: chatInputPosition });
+  await input.fill("Unsent draft");
+  await canvas.click({ position: { x: 28, y: 332 } });
+  await expect(input).toHaveCount(0);
+  await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([17, 24, 39, 255]);
+  expect(await canvasPixel(page, 80, 580)).toEqual(panelFill);
+  expect((await canvasPixel(page, 28, 562))[0]).toBeGreaterThan(200);
+  expect((await canvasPixel(page, 28, 566))[0]).toBeLessThan(100);
+  expect((await page.screenshot({ clip: chatStatusClip })).equals(notification)).toBe(true);
+  await canvas.click({ position: chatInputPosition });
+  await expect(input).toHaveCount(0);
+
+  if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
+  socket.send(JSON.stringify({
+    type: 1, target: "ClientConnected", arguments: ["Another player connected."],
+  }) + "\u001e");
+  socket.send(JSON.stringify({
+    type: 1, target: "ChatMessage", arguments: [{ sender: null, message: "Received while collapsed" }],
+  }) + "\u001e");
+  await expect.poll(async () => (await page.screenshot({ clip: chatStatusClip })).equals(notification)).toBe(false);
+
+  await canvas.click({ position: { x: 28, y: 564 } });
+  await expect.poll(() => canvasPixel(page, 18, 365)).toEqual(panelFill);
+  await expect.poll(async () => (await captureHistory(page)).equals(emptyHistory)).toBe(false);
+  await canvas.click({ position: chatInputPosition });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Unsent draft");
+});
+
 test("sends chat to both clients and keeps focus in the fixed-width input", async ({ page }) => {
   await page.goto("/");
   await clickConnectionButton(page);
@@ -314,7 +360,7 @@ test("opens Options, resizes chat text by 50 percent, and restores the saved siz
   await expect.poll(dialogPixel).toEqual([31, 41, 55, 255]);
   await canvas.click({ position: chatInputPosition });
   await expect(page.locator('input[aria-label="Chat message"]')).toHaveCount(0);
-  await canvas.click({ position: { x: 550, y: 326 } });
+  await canvas.click({ position: { x: 550, y: 284 } });
   await page.keyboard.press("Escape");
   await expect.poll(dialogPixel).toEqual([17, 24, 39, 255]);
   await expect.poll(async () => (await chatTextWidth()) / defaultWidth).toBeGreaterThan(1.45);
@@ -329,15 +375,63 @@ test("opens Options, resizes chat text by 50 percent, and restores the saved siz
   await expect.poll(chatTextWidth).toBe(largeWidth);
   await canvas.click({ position: gear });
   await expect.poll(dialogPixel).toEqual([31, 41, 55, 255]);
-  await expect.poll(() => canvasPixel(page, 505, 326)).toEqual([37, 99, 235, 255]);
-  await canvas.click({ position: { x: 410, y: 326 } });
-  await canvas.click({ position: { x: 480, y: 390 } });
+  await expect.poll(() => canvasPixel(page, 505, 284)).toEqual([37, 99, 235, 255]);
+  await canvas.click({ position: { x: 410, y: 284 } });
+  await canvas.click({ position: { x: 480, y: 432 } });
   await expect.poll(dialogPixel).toEqual([17, 24, 39, 255]);
   await expect.poll(chatTextWidth).toBe(defaultWidth);
 
   await page.reload();
   await canvas.click({ position: gear });
-  await expect.poll(() => canvasPixel(page, 365, 326)).toEqual([37, 99, 235, 255]);
+  await expect.poll(() => canvasPixel(page, 365, 284)).toEqual([37, 99, 235, 255]);
+});
+
+test("widens the chat window by 50 percent and restores the saved width", async ({ page }) => {
+  const canvas = page.locator("canvas");
+  const gear = { x: 928, y: 32 };
+  const close = { x: 480, y: 432 };
+  const panelFill = [31, 41, 55, 255];
+  const canvasFill = [17, 24, 39, 255];
+  const expectChatWidth = async (width: number): Promise<void> => {
+    const right = 12 + width;
+    await expect.poll(() => canvasPixel(page, right - 2, 400)).toEqual(panelFill);
+    expect(await canvasPixel(page, right + 2, 400)).toEqual(canvasFill);
+  };
+
+  await clickConnectionButton(page);
+  const defaultWidth = 384;
+  await expectChatWidth(defaultWidth);
+  await canvas.click({ position: gear });
+  await expect.poll(() => canvasPixel(page, 365, 368)).toEqual([37, 99, 235, 255]);
+  await canvas.click({ position: { x: 550, y: 368 } });
+  await canvas.click({ position: close });
+  await expectChatWidth(defaultWidth * 1.5);
+
+  await canvas.click({ position: { x: 475, y: 562 } });
+  const input = page.getByRole("textbox", { name: "Chat message" });
+  await expect(input).toBeFocused();
+  await input.fill("Sent from the wide chat");
+  await canvas.click({ position: { x: 540, y: 562 } });
+  await expect(input).toHaveValue("");
+
+  await page.reload();
+  await clickConnectionButton(page);
+  await expectChatWidth(defaultWidth * 1.5);
+  await page.setViewportSize({ width: 480, height: 640 });
+  await expect.poll(() => canvasPixel(page, 466, 460)).toEqual(panelFill);
+  expect(await canvasPixel(page, 470, 460)).toEqual(canvasFill);
+
+  await page.setViewportSize({ width: 960, height: 640 });
+  await expectChatWidth(defaultWidth * 1.5);
+  await canvas.click({ position: gear });
+  await expect.poll(() => canvasPixel(page, 505, 368)).toEqual([37, 99, 235, 255]);
+  await canvas.click({ position: { x: 410, y: 368 } });
+  await canvas.click({ position: close });
+  await expectChatWidth(defaultWidth);
+
+  await page.reload();
+  await clickConnectionButton(page);
+  await expectChatWidth(defaultWidth);
 });
 
 test("renders only important system chat in red", async ({ page }) => {

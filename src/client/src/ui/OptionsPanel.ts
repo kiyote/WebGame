@@ -1,10 +1,10 @@
 import { FancyButton } from "@pixi/ui";
 import { Container, Graphics, Rectangle, Text } from "pixi.js";
-import { ChatTextSize } from "./ClientOptions.js";
+import { ChatTextSize, ChatWindowSize } from "./ClientOptions.js";
 import type { ClientOptions } from "./ClientOptions.js";
 
 const PANEL_WIDTH = 360;
-const PANEL_HEIGHT = 224;
+const PANEL_HEIGHT = 308;
 
 function gearIcon(): Graphics {
   const outline: number[] = [];
@@ -44,6 +44,8 @@ export class OptionsPanel extends Container {
   private readonly dialog = new Container();
   private readonly defaultSize = optionButton("Default", 110, 118, 124);
   private readonly largeSize = optionButton("Large", 250, 118, 124);
+  private readonly defaultWindowSize = optionButton("Default", 110, 202, 124);
+  private readonly wideWindowSize = optionButton("Wide", 250, 202, 124);
 
   constructor(options: ClientOptions, onOpen: () => void) {
     super();
@@ -56,8 +58,12 @@ export class OptionsPanel extends Container {
     options.onChatTextSizeChanged(size => this.updateTextSizeSelection(size));
     this.defaultSize.onPress.connect(() => options.setChatTextSize(ChatTextSize.Default));
     this.largeSize.onPress.connect(() => options.setChatTextSize(ChatTextSize.Large));
+    this.updateWindowSizeSelection(options.getChatWindowSize());
+    options.onChatWindowSizeChanged(size => this.updateWindowSizeSelection(size));
+    this.defaultWindowSize.onPress.connect(() => options.setChatWindowSize(ChatWindowSize.Default));
+    this.wideWindowSize.onPress.connect(() => options.setChatWindowSize(ChatWindowSize.Wide));
 
-    const close = optionButton("Close", PANEL_WIDTH / 2, 182, 108);
+    const close = optionButton("Close", PANEL_WIDTH / 2, 266, 108);
     close.onPress.connect(() => this.close());
     const title = new Text({
       text: "Options", x: PANEL_WIDTH / 2, y: 24, anchor: { x: 0.5, y: 0 },
@@ -67,9 +73,14 @@ export class OptionsPanel extends Container {
       text: "Chat Text Size", x: PANEL_WIDTH / 2, y: 72, anchor: { x: 0.5, y: 0 },
       style: { fontFamily: "system-ui", fontSize: 16, fill: "#f9fafb" },
     });
+    const chatWindowSize = new Text({
+      text: "Chat Window Size", x: PANEL_WIDTH / 2, y: 156, anchor: { x: 0.5, y: 0 },
+      style: { fontFamily: "system-ui", fontSize: 16, fill: "#f9fafb" },
+    });
     this.dialog.addChild(
       new Graphics().roundRect(0, 0, PANEL_WIDTH, PANEL_HEIGHT, 10).fill("#1f2937").stroke("#4b5563"),
-      title, chatTextSize, this.defaultSize, this.largeSize, close,
+      title, chatTextSize, this.defaultSize, this.largeSize,
+      chatWindowSize, this.defaultWindowSize, this.wideWindowSize, close,
     );
     this.modal.addChild(this.backdrop, this.dialog);
     this.addChild(this.gear, this.modal);
@@ -94,6 +105,11 @@ export class OptionsPanel extends Container {
   private updateTextSizeSelection(size: ChatTextSize): void {
     this.defaultSize.enabled = size !== ChatTextSize.Default;
     this.largeSize.enabled = size !== ChatTextSize.Large;
+  }
+
+  private updateWindowSizeSelection(size: ChatWindowSize): void {
+    this.defaultWindowSize.enabled = size !== ChatWindowSize.Default;
+    this.wideWindowSize.enabled = size !== ChatWindowSize.Wide;
   }
 
   private close(): void {
