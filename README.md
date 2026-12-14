@@ -34,7 +34,10 @@ is disabled as well.
 The client renders a responsive canvas with PixiJS 8 and uses `@pixi/ui` 2 for
 UI controls. The starfield behind the game and UI uses a shared texture for
 mostly white stars with occasional warm and cool tints. It rotates around the
-viewport center at one degree per second unless reduced motion is enabled.
+viewport center when rotation is enabled and drifts along its heading. Components
+can set `GameScreen.starfieldLayer.rotationDegreesPerSecond` (default `0`) and
+`forwardPixelsPerSecond` (default `24`) independently. Zero stops that motion,
+and negative values reverse it. Stars wrap offscreen. Reduced motion pauses both effects.
 The starter screen includes a button to
 establish a SignalR connection to the server. The upper-right connection status indicator is
 red before connecting, green when connected, and shows an unplugged icon
@@ -335,10 +338,12 @@ its own context, and successful handshakes reach the live test server. Chromium
 uses software WebGL so the tests do not require a physical GPU. The suite uses
 one worker to avoid software-rendering contention.
 
+Group Playwright specs by user-facing feature or flow, not by implementation
+class. Keep cross-feature scenarios with the feature they primarily verify
+and put helpers shared by multiple specs in `e2e/support`.
 Prefer role/label locators and user-visible outcomes. Pixi buttons live inside
-the canvas rather than the DOM, so the existing canvas button position is
-centralized in a helper for the fixed test viewport. Keep that helper aligned
-with layout changes.
+the canvas rather than the DOM, so keep shared canvas coordinates aligned with
+layout changes at the fixed test viewport.
 
 For interactive debugging or the last HTML report:
 

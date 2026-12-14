@@ -56,17 +56,3 @@ test("keeps invalid sign-ins on the login page", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Enter a username.");
   expect((await page.request.post("/hubs/app/negotiate?negotiateVersion=1")).status()).toBe(401);
 });
-
-test("links to sign-up and rejects mismatched passwords", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByRole("link", { name: "Sign up" }).click();
-  await expect(page.getByRole("heading", { name: "Sign up for WebGame" })).toBeVisible();
-  await page.getByLabel("Username").fill("new-player");
-  await page.getByLabel("Password", { exact: true }).fill("webgame-test-password");
-  await page.getByLabel("Confirm password").fill("different-password");
-  await page.getByRole("button", { name: "Sign up" }).click();
-  await expect(page).toHaveURL("/signup");
-  await expect(page.getByRole("alert")).toContainText("The passwords do not match.");
-  await expect(page.getByLabel("Password", { exact: true })).toBeEmpty();
-  await expect(page.getByLabel("Confirm password")).toBeEmpty();
-});
