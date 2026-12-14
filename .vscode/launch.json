@@ -9,7 +9,7 @@
       "program": "${workspaceFolder}/src/server/bin/Debug/net11.0/WebGame.Server.dll",
       "args": [
         "--urls",
-        "https://localhost:7000"
+        "https://localhost:5001"
       ],
       "cwd": "${workspaceFolder}/src/server",
       "env": {

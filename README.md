@@ -10,7 +10,7 @@ serve the client, a minimal API, and a SignalR hub on the same origin.
 - `Directory.Packages.props`: centrally managed NuGet package versions.
 - `src/client`: WebGame.Client (npm package `webgame.client`).
   - `src`: TypeScript source.
-  - `public`: HTML and CSS.
+  - `public`: HTML, CSS, and image assets.
 - `src/server`: WebGame.Server, targeting .NET 11.
   - `wwwroot`: generated client output; do not edit or commit.
 - `test/server`: WebGame.Server.Tests, an NUnit test library in the C# solution.
@@ -30,8 +30,11 @@ Its other rules are disabled, and the built-in primary-constructor recommendatio
 is disabled as well.
 
 The client renders a responsive canvas with PixiJS 8 and uses `@pixi/ui` 2 for
-UI controls. Its starter screen includes a button to establish a SignalR
-connection to the server. The upper-right connection status indicator is
+UI controls. The starfield behind the game and UI uses a shared texture for
+mostly white stars with occasional warm and cool tints. It rotates around the
+viewport center at one degree per second unless reduced motion is enabled.
+The starter screen includes a button to
+establish a SignalR connection to the server. The upper-right connection status indicator is
 red before connecting, green when connected, and shows an unplugged icon
 while SignalR attempts to reconnect. PixiJS draws the indicator on the game
 canvas, whose accessible description includes the current connection status.
@@ -100,7 +103,7 @@ If a browser still has assets cached from an earlier build, hard-refresh once
 with **Ctrl+Shift+R** after restarting the server. Production caching is unchanged.
 Client startup failures are logged to the browser console.
 
-Open <https://localhost:7000>. Unauthenticated visits to `/` or `/index.html`
+Open <https://localhost:5001>. Unauthenticated visits to `/` or `/index.html`
 redirect to `/login`. Enter your development credentials and select **Sign in** to return to the
 main page, where **Connecting...** is shown while the client connects automatically.
 The game UI appears after the SignalR handshake succeeds. If the initial connection
@@ -148,7 +151,7 @@ Register `https://<webgame-host>/signin-oidc` as an allowed callback URL. Set:
 | `Authentication__Cognito__ClientSecret` | The app client secret, injected from your deployment's secret store |
 
 To test against a real Cognito pool locally, set `Authentication__Provider=Cognito`
-and register `https://localhost:7000/signin-oidc` on the app client. Supply the
+and register `https://localhost:5001/signin-oidc` on the app client. Supply the
 secret through your local environment rather than a checked-in settings file.
 Automated server tests simulate Cognito and use dummy client credentials.
 
@@ -317,10 +320,10 @@ npm --prefix test/client test
 ```
 
 This type-checks the test code, builds the application client, and starts an
-isolated Development Kestrel server at `https://localhost:51847` with test-only
+isolated Development Kestrel server at `https://localhost:5002` with test-only
 credentials and build output under
 `artifacts/test-client`. Playwright stops that server when the run finishes.
-It never reuses or stops the development server on port 7000; the test port must
+It never reuses or stops the development server on port 5001; the test port must
 be free. The client build still updates the shared generated `wwwroot` files.
 
 The starter tests exercise login redirects and validation, authenticated initial

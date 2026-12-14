@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page, WebSocketRoute } from "@playwright/test";
 
+test.use({ reducedMotion: "reduce" });
+
 async function indicatorPixel(page: Page, offset = 0, y = 32): Promise<number[]> {
   const viewport = page.viewportSize();
   if (viewport === null) throw new Error("The game test requires a viewport.");
@@ -138,6 +140,53 @@ test("can retry after a failed connection", async ({ page }) => {
   await page.getByRole("button", { name: "Reconnect" }).click();
   await expect(canvas).toBeVisible();
   await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
+});
+
+test("renders visibly tinted stars in the canvas background before and after resizing", async ({ page }) => {
+  await signIn(page);
+  const canvas = page.locator("canvas");
+  await expect(canvas).toBeVisible();
+
+  for (const viewport of [{ width: 960, height: 640 }, { width: 480, height: 640 }]) {
+    await page.setViewportSize(viewport);
+    await expect(canvas).toHaveCSS("width", `${viewport.width}px`);
+    const screenshot = await page.screenshot({
+      clip: { x: 20, y: 80, width: viewport.width - 40, height: 240 },
+      scale: "css",
+    });
+    const starPixels = await page.evaluate(async (base64) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.fromBase64(base64)], { type: "image/png" }));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+      if (context === null) throw new Error("Could not read the starfield screenshot.");
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      bitmap.close();
+      let bright = 0;
+      let warm = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const red = data[i];
+        const green = data[i + 1];
+        if (red === undefined || green === undefined || red <= 45) continue;
+        bright++;
+        if (red > green + 16) warm++;
+      }
+      return { bright, warm };
+    }, screenshot.toString("base64"));
+    expect(starPixels.warm).toBeGreaterThan(0);
+    expect(starPixels.warm).toBeLessThan(starPixels.bright / 2);
+  }
+});
+
+test("animates the starfield when reduced motion is not requested", async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator("canvas")).toBeVisible();
+  const captureStars = () => page.screenshot({
+    clip: { x: 700, y: 80, width: 240, height: 200 },
+    scale: "css",
+  });
+  const still = await captureStars();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(async () => (await captureStars()).equals(still)).toBe(false);
 });
 
 test("shows measured average ping in the canvas tooltip only on hover", async ({ page }) => {

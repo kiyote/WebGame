@@ -1,5 +1,5 @@
-import { Application, Container } from "pixi.js";
-import type { Ticker } from "pixi.js";
+import { Application, Assets, Container } from "pixi.js";
+import type { Texture, Ticker } from "pixi.js";
 import "pixi.js/events";
 import type { ServerConnectionState } from "../network/ServerConnectionState.js";
 import type { ChatPanel } from "./ChatPanel.js";
@@ -7,9 +7,11 @@ import { ChatTextSize } from "./ClientOptions.js";
 import type { ClientOptions } from "./ClientOptions.js";
 import { OptionsPanel } from "./OptionsPanel.js";
 import { ServerStatusComponent } from "./ServerStatusComponent.js";
+import { StarfieldLayer } from "./StarfieldLayer.js";
 import { UIScreen } from "./UIScreen.js";
 
 export class GameScreen {
+  readonly starfieldLayer: StarfieldLayer;
   readonly gameLayer = new Container();
   readonly uiLayer = new Container();
   readonly uiScreen: UIScreen;
@@ -18,8 +20,11 @@ export class GameScreen {
   private readonly serverStatus = new ServerStatusComponent();
   private readonly optionsPanel: OptionsPanel;
 
-  private constructor(app: Application, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions) {
+  private constructor(
+    app: Application, starfieldLayer: StarfieldLayer, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions,
+  ) {
     this.app = app;
+    this.starfieldLayer = starfieldLayer;
     this.chat = chat;
     const textSize = options.getChatTextSize();
     if (textSize !== ChatTextSize.Default) chat.setTextSize(textSize);
@@ -34,13 +39,14 @@ export class GameScreen {
     this.gameLayer.label = "Game components";
     this.uiLayer.label = "UI components";
     this.uiLayer.addChild(this.uiScreen, this.chat, this.serverStatus, this.optionsPanel);
-    this.app.stage.addChild(this.gameLayer, this.uiLayer);
+    this.app.stage.addChild(this.starfieldLayer, this.gameLayer, this.uiLayer);
     this.app.renderer.on("resize", this.layout);
     this.app.ticker.add(this.update);
     this.layout();
   }
 
   static async create(host: HTMLElement, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions): Promise<GameScreen> {
+    const starTexture = await Assets.load<Texture>("/images/star.svg");
     const app = new Application();
 
     await app.init({
@@ -55,7 +61,7 @@ export class GameScreen {
     app.canvas.setAttribute("aria-description", "Not connected to WebGame.Server.");
     host.appendChild(app.canvas);
 
-    return new GameScreen(app, uiScreen, chat, options);
+    return new GameScreen(app, new StarfieldLayer(starTexture), uiScreen, chat, options);
   }
 
   setConnectionState(state: ServerConnectionState): void {
@@ -69,6 +75,7 @@ export class GameScreen {
   }
 
   private readonly layout = (): void => {
+    this.starfieldLayer.layout(this.app.screen.width, this.app.screen.height);
     this.uiScreen.layout(this.app.screen.width, this.app.screen.height);
     this.chat.layout(this.app.screen.width, this.app.screen.height);
     this.serverStatus.layout(this.app.screen.width);
@@ -76,6 +83,7 @@ export class GameScreen {
   };
 
   private readonly update = (ticker: Ticker): void => {
+    this.starfieldLayer.update(ticker);
     this.uiScreen.update(ticker);
   };
 }

@@ -5,7 +5,7 @@ const workspaceRoot = resolve(import.meta.dirname, "..", "..");
 const clientDirectory = join(workspaceRoot, "src", "client");
 const serverProject = join(workspaceRoot, "src", "server", "WebGame.Server.csproj");
 const testArtifacts = join(workspaceRoot, "artifacts", "test-client");
-const baseURL = "https://localhost:51847";
+const baseURL = "https://localhost:5002";
 
 export default defineConfig({
   testDir: "./e2e",
