@@ -14,6 +14,8 @@ serve the client, a minimal API, and a SignalR hub on the same origin.
 - `src/server`: WebGame.Server, targeting .NET 11.
   - `wwwroot`: generated client output; do not edit or commit.
 - `test/server`: WebGame.Server.Tests, an NUnit test library in the C# solution.
+  - Fixtures mirror the server's folders and namespaces under `WebGame.Server.Tests`.
+    Name fixtures after the primary class under test; put shared test setup in `TestSupport`.
 - `test/client`: WebGame.Client browser tests (npm package `webgame.client.tests`).
   - `e2e`: Playwright tests written in TypeScript.
 

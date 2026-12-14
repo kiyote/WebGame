@@ -6,9 +6,9 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using WebGame.Server.Hubs;
 
-namespace WebGame.Server.Tests;
+namespace WebGame.Server.Tests.Hubs;
 
-public sealed class HubRateLimitTests {
+public sealed class HubRateLimitFilterTests {
 	[Test]
 	public async Task HubInvocations_ShareAnExactRollingWindowAcrossConnections() {
 		TestClock clock = new TestClock();
