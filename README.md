@@ -79,6 +79,32 @@ Strict checking remains enabled for application code. `skipLibCheck` skips
 dependency declaration checks because PixiJS 8.23.0 has a bitmap-font declaration
 incompatible with `exactOptionalPropertyTypes`.
 
+### Opt-in SignalR group batching
+
+No existing group uses batching. For a new group, register
+`services.AddBatchedGroup("GroupName")`, then inject the keyed `BatchedGroup`
+with `[FromKeyedServices("GroupName")]` and call `EnqueueAsync(type, payload)`
+instead of broadcasting directly. Manage SignalR group membership as usual;
+recipients are determined at send time, not enqueue time.
+Keep payloads unchanged after enqueueing, as they are serialized when sent.
+
+Each group flushes nonempty batches every 100 ms by default, or sooner when
+100 items are queued. Override these defaults with `flushInterval` and
+`maxBatchCount` at registration. The cutoff counts items; it is not a byte
+limit. Sends are sequential per group, and enqueue calls wait for space when
+the receiving buffer fills during a send. Enqueue completion means acceptance,
+not delivery. Batches are in memory and are not retried or drained on shutdown.
+
+The server sends a `GroupBatch` SignalR event with one argument, for example
+`{"items":[{"type":"ScoreChanged","payload":{"score":42}}]}`. The current client
+does not handle this event; add a handler before opting a client-facing group in.
+
+For a typed publishing example, inject `IPositionUpdatePublisher` and call
+`EnqueueAsync(group, objectId, heading, position, velocity, cancellationToken)`.
+The caller supplies the destination group on each call. The publisher builds a
+`PositionUpdate` item with `objectId`, `heading`, and `position` and `velocity`
+objects that each expose `x` and `y`. No production caller sends these updates yet.
+
 ## Prerequisites
 
 - .NET 11 SDK.
