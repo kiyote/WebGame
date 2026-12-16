@@ -7,37 +7,36 @@ internal sealed class BatchedGroupSender : BackgroundService {
 	private readonly BatchedGroup _group;
 	private readonly IHubContext<AppHub> _hub;
 	private readonly TimeProvider _timeProvider;
-	private readonly TimeSpan _flushInterval;
+	private readonly AdaptiveFlushInterval _flushInterval;
 
 	public BatchedGroupSender(
 		BatchedGroup group,
 		IHubContext<AppHub> hub,
 		TimeProvider timeProvider,
-		TimeSpan flushInterval
+		TimeSpan flushInterval,
+		int maxBatchCount
 	) {
 		_group = group;
 		_hub = hub;
 		_timeProvider = timeProvider;
-		_flushInterval = flushInterval;
+		_flushInterval = new AdaptiveFlushInterval( flushInterval, maxBatchCount );
 	}
 
 	protected override async Task ExecuteAsync( CancellationToken stoppingToken ) {
 		try {
-			using PeriodicTimer timer = new PeriodicTimer( _flushInterval, _timeProvider );
-			Task<bool> nextTick = timer.WaitForNextTickAsync( stoppingToken ).AsTask();
 			List<BatchedGroupItem> batch = [];
 			while( !stoppingToken.IsCancellationRequested ) {
-				await Task.WhenAny( nextTick, _group.WaitUntilFullAsync() );
+				_flushInterval.Observe( _group.ReadAndResetHighWaterCount() );
+				await Task.Delay( _flushInterval.CurrentInterval, _timeProvider, stoppingToken );
 				stoppingToken.ThrowIfCancellationRequested();
-				if( nextTick.IsCompleted ) {
-					_ = await nextTick;
-					nextTick = timer.WaitForNextTickAsync( stoppingToken ).AsTask();
-				}
-
 				batch = _group.Swap( batch );
 				if( batch.Count > 0 ) {
-					await _hub.Clients.Group( _group.Name ).SendAsync( "GroupBatch", new GroupBatch( batch ), stoppingToken );
-					batch.Clear();
+					try {
+						await _hub.Clients.Group( _group.Name ).SendAsync( "GroupBatch", new GroupBatch( batch ), stoppingToken );
+					} finally {
+						_group.CompleteSend();
+						batch.Clear();
+					}
 				}
 			}
 		} finally {

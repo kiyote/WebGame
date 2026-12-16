@@ -38,6 +38,7 @@ internal static class ExtensionMethods {
 				provider.GetRequiredKeyedService<BatchedGroup>( groupName ),
 				provider.GetRequiredService<IHubContext<AppHub>>(),
 				provider.GetRequiredService<TimeProvider>(),
-				interval ) );
+				interval,
+				maxBatchCount ) );
 	}
 }
