@@ -11,6 +11,7 @@ presence, and reconnects.
 | Location | Responsibility |
 | --- | --- |
 | [Server](src/server), [Program.cs](src/server/Program.cs) | .NET 11 host, DI, authentication, and HTTP pipeline |
+| [Game library](src/game) | Server-referenced gameplay models and logic, starting with ship blueprints backed by Kiyote.Code grids |
 | [AppHub.cs](src/server/Hubs/AppHub.cs), [Scene](src/server/Scene/README.md) | SignalR connection lifecycle, client commands, and server-owned scene state |
 | [Client](src/client/src), [main.ts](src/client/src/main.ts) | Browser entry point, SignalR client, and PixiJS game UI; static assets are in [public](src/client/public) |
 | [Server tests](test/server), [browser tests](test/client/e2e) | NUnit/VSTest integration tests and Playwright Chromium flows |

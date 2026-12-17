@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/game/">
+    <Project Path="src/game/WebGame.Game.csproj" />
+  </Folder>
   <Folder Name="/src/server/">
     <Project Path="src/server/WebGame.Server.csproj" />
   </Folder>

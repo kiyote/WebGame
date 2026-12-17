@@ -11,4 +11,8 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="System.IO.Abstractions" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\game\WebGame.Game.csproj" />
+  </ItemGroup>
 </Project>
