@@ -1,11 +1,13 @@
 import { Application, Assets, Container } from "pixi.js";
 import type { Texture, Ticker } from "pixi.js";
 import "pixi.js/events";
+import type { Player } from "../network/Player.js";
 import type { ServerConnectionState } from "../network/ServerConnectionState.js";
 import type { ChatPanel } from "./ChatPanel.js";
 import { ChatTextSize } from "./ClientOptions.js";
 import type { ClientOptions } from "./ClientOptions.js";
 import { OptionsPanel } from "./OptionsPanel.js";
+import { PlayerRoster } from "./PlayerRoster.js";
 import { ServerStatusComponent } from "./ServerStatusComponent.js";
 import { StarfieldLayer } from "./StarfieldLayer.js";
 import { UIScreen } from "./UIScreen.js";
@@ -19,9 +21,10 @@ export class GameScreen {
   private readonly chat: ChatPanel;
   private readonly serverStatus = new ServerStatusComponent();
   private readonly optionsPanel: OptionsPanel;
+  private readonly playerRoster: PlayerRoster;
 
   private constructor(
-    app: Application, starfieldLayer: StarfieldLayer, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions,
+    host: HTMLElement, app: Application, starfieldLayer: StarfieldLayer, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions,
   ) {
     this.app = app;
     this.starfieldLayer = starfieldLayer;
@@ -34,7 +37,14 @@ export class GameScreen {
       chat.setWindowSize(size);
       chat.layout(app.screen.width, app.screen.height);
     });
-    this.optionsPanel = new OptionsPanel(options, () => chat.endEditing());
+    this.playerRoster = new PlayerRoster(host, visible => this.serverStatus.setTooltipVisible(visible));
+    this.optionsPanel = new OptionsPanel(options, open => {
+      if (open) {
+        chat.endEditing();
+        this.serverStatus.setTooltipVisible(false);
+      }
+      this.playerRoster.setBlocked(open);
+    });
     this.uiScreen = uiScreen;
     this.gameLayer.label = "Game components";
     this.uiLayer.label = "UI components";
@@ -61,17 +71,22 @@ export class GameScreen {
     app.canvas.setAttribute("aria-description", "Not connected to WebGame.Server.");
     host.appendChild(app.canvas);
 
-    return new GameScreen(app, new StarfieldLayer(starTexture), uiScreen, chat, options);
+    return new GameScreen(host, app, new StarfieldLayer(starTexture), uiScreen, chat, options);
   }
 
   setConnectionState(state: ServerConnectionState): void {
     this.serverStatus.setConnectionState(state);
+    this.playerRoster.setConnected(state === "connected");
     this.app.canvas.setAttribute("aria-description", this.serverStatus.description);
   }
 
   setAveragePing(milliseconds: number): void {
     this.serverStatus.setAveragePing(milliseconds);
     this.app.canvas.setAttribute("aria-description", this.serverStatus.description);
+  }
+
+  setPlayers(players: readonly Player[]): void {
+    this.playerRoster.setPlayers(players);
   }
 
   private readonly layout = (): void => {

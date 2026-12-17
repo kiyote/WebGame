@@ -12,10 +12,10 @@ namespace WebGame.Server.Pages.Authentication.Development;
 [RequireHttps]
 internal sealed class LoginModel : PageModel {
 
-	private readonly DevelopmentAuthenticationService _authentication;
+	private readonly IDevelopmentAuthenticationService _authentication;
 
 	public LoginModel(
-		DevelopmentAuthenticationService authentication
+		IDevelopmentAuthenticationService authentication
 	) {
 		_authentication = authentication;
 	}

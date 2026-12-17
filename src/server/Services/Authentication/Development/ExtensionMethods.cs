@@ -15,7 +15,7 @@ internal static class ExtensionMethods {
 		services.TryAddSingleton<IFileSystem, FileSystem>();
 		_ = services
 			.AddSingleton( options )
-			.AddSingleton<DevelopmentAuthenticationService>()
+			.AddSingleton<IDevelopmentAuthenticationService, DevelopmentAuthenticationService>()
 			.AddSessionAuthentication(
 				CookieAuthenticationDefaults.AuthenticationScheme,
 				CookieAuthenticationDefaults.AuthenticationScheme

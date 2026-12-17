@@ -5,11 +5,11 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using WebGame.Server.Groups;
 using WebGame.Server.Hubs;
+using WebGame.Server.Scene;
+using WebGame.Server.Scene.Chat;
 using WebGame.Server.Tests.TestSupport;
 using static WebGame.Server.Tests.TestSupport.AuthenticationTestClient;
 using static WebGame.Server.Tests.TestSupport.HubTestClient;
@@ -51,7 +51,7 @@ public sealed class AppHubTests {
 	}
 
 	[Test]
-	public async Task AppHub_LogsConnectionsAndDisconnectionsAndNotifiesOnlyOtherGroupMembers() {
+	public async Task AppHub_StreamsRosterAndReportedPingToAllConnections() {
 		using ConnectionLogProvider logs = new ConnectionLogProvider();
 		await using DevelopmentApplication factory = new DevelopmentApplication();
 		await using WebApplicationFactory<AppHub> application = factory
@@ -59,75 +59,71 @@ public sealed class AppHubTests {
 		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
 		CancellationToken cancellationToken = timeout.Token;
 
-		var (firstSocket, firstId) = await ConnectAppHubAsync( application, "alice", cancellationToken );
+		(WebSocket? firstSocket, string? firstId) = await ConnectAppHubAsync( application, "alice", cancellationToken );
 		using WebSocket first = firstSocket;
-		await AssertNoClientNotificationAsync( first, cancellationToken );
+		JsonElement firstView = await StartSceneAsync( first, cancellationToken );
+		AssertPlayers( firstView, "alice" );
+		string aliceId = PlayerId( firstView, "alice" );
 
-		var (secondSocket, secondId) = await ConnectAppHubAsync( application, "bob", cancellationToken );
+		(WebSocket? secondSocket, string? secondId) = await ConnectAppHubAsync( application, "bob", cancellationToken );
 		using WebSocket second = secondSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", "bob connected", cancellationToken );
+		JsonElement joined = await ReceiveSceneAsync( first, cancellationToken );
+		JsonElement secondView = await StartSceneAsync( second, cancellationToken );
+		AssertPlayers( joined, "alice", "bob" );
+		AssertPlayers( secondView, "alice", "bob" );
+		string bobId = PlayerId( joined, "bob" );
+		Assert.Multiple( () => {
+			Assert.That( aliceId, Does.StartWith( "player:" ).And.Not.Contain( firstId ) );
+			Assert.That( bobId, Is.Not.EqualTo( aliceId ).And.Not.Contain( secondId ) );
+			Assert.That( PlayerId( secondView, "bob" ), Is.EqualTo( bobId ) );
+			Assert.That( PlayerData( joined, "bob" ).GetProperty( "pingMs" ).ValueKind, Is.EqualTo( JsonValueKind.Null ) );
+			Assert.That( PlayerData( joined, "bob" ).TryGetProperty( "connectionId", out _ ), Is.False );
+		} );
 
-		var (thirdSocket, thirdId) = await ConnectAppHubAsync( application, "charlie", cancellationToken );
-		using WebSocket third = thirdSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", "charlie connected", cancellationToken );
-		await AssertClientNotificationAsync( second, "ClientConnected", "charlie connected", cancellationToken );
-		await AssertNoClientNotificationAsync( third, cancellationToken );
+		await SendHubMessageAsync( second,
+			"""{"type":1,"invocationId":"invalid-ping","target":"Ping","arguments":[-1]}""", cancellationToken );
+		JsonElement rejected = await ReceiveHubMessageAsync( second, cancellationToken );
+		Assert.That( rejected.GetProperty( "error" ).GetString(), Does.Contain( "Reported ping" ) );
+		await SendHubMessageAsync( second, """{"type":1,"target":"Ping","arguments":[42]}""", cancellationToken );
+		JsonElement measured = await ReceiveSceneAsync( first, cancellationToken );
+		Assert.Multiple( () => {
+			Assert.That( PlayerId( measured, "bob" ), Is.EqualTo( bobId ) );
+			Assert.That( PlayerData( measured, "bob" ).GetProperty( "pingMs" ).GetInt32(), Is.EqualTo( 42 ) );
+			Assert.That( PlayerData( measured, "alice" ).GetProperty( "pingMs" ).ValueKind, Is.EqualTo( JsonValueKind.Null ) );
+		} );
 
-		IHubContext<AppHub> hub = application.Services.GetRequiredService<IHubContext<AppHub>>();
-		await hub.Groups.RemoveFromGroupAsync( secondId, "SystemNotification", cancellationToken );
+		await second.CloseAsync( WebSocketCloseStatus.NormalClosure, "Test disconnect", cancellationToken );
+		AssertPlayers( await ReceiveSceneAsync( first, cancellationToken ), "alice" );
 
-		var (fourthSocket, fourthId) = await ConnectAppHubAsync( application, "dana", cancellationToken );
-		using WebSocket fourth = fourthSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", "dana connected", cancellationToken );
-		await AssertClientNotificationAsync( third, "ClientConnected", "dana connected", cancellationToken );
-		await AssertNoClientNotificationAsync( fourth, cancellationToken );
-		await AssertNoClientNotificationAsync( second, cancellationToken );
-
-		await fourth.CloseAsync( WebSocketCloseStatus.NormalClosure, "Test disconnect", cancellationToken );
-		await AssertClientNotificationAsync( first, "ClientDisconnected", "dana disconnected", cancellationToken );
-		await AssertClientNotificationAsync( third, "ClientDisconnected", "dana disconnected", cancellationToken );
-		await AssertNoClientNotificationAsync( second, cancellationToken );
-
-		foreach( var (connectionId, userName) in new[] {
-			(firstId, "alice"), (secondId, "bob"), (thirdId, "charlie"), (fourthId, "dana")
-		} ) {
+		foreach( (string connectionId, string userName) in new[] { (firstId, "alice"), (secondId, "bob") } ) {
 			Assert.That( logs.Entries.Count( entry =>
 				entry.Category == typeof( AppHub ).FullName &&
 				entry.Level == LogLevel.Information &&
 				entry.Message == $"Client {connectionId} connected as {userName}." ), Is.EqualTo( 1 ) );
-			Assert.That( logs.Entries.Count( entry =>
-				entry.Category == typeof( SystemNotificationGroup ).FullName &&
-				entry.Level == LogLevel.Information &&
-				entry.Message == $"Client {connectionId} joined SystemNotifications as {userName}." ), Is.EqualTo( 1 ) );
 		}
 		Assert.That( logs.Entries.Count( entry =>
 			entry.Category == typeof( AppHub ).FullName &&
 			entry.Level == LogLevel.Information &&
-			entry.Message == $"Client {fourthId} disconnected as dana." ), Is.EqualTo( 1 ) );
-		Assert.That( logs.Entries.Count( entry =>
-			entry.Category == typeof( SystemNotificationGroup ).FullName &&
-			entry.Level == LogLevel.Information &&
-			entry.Message == $"Client {fourthId} left SystemNotifications as dana." ), Is.EqualTo( 1 ) );
+			entry.Message == $"Client {secondId} disconnected as bob." ), Is.EqualTo( 1 ) );
 	}
 
 	[Test]
-	public async Task AppHub_BroadcastsUserAndServerChatOnlyToGroupMembers() {
+	public async Task AppHub_StreamsUserAndServerChatOnlyToSubscribers() {
 		await using DevelopmentApplication application = new DevelopmentApplication();
 		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
 		CancellationToken cancellationToken = timeout.Token;
 
-		var (firstSocket, _) = await ConnectAppHubAsync( application, "alice", cancellationToken );
+		(WebSocket? firstSocket, string _) = await ConnectAppHubAsync( application, "alice", cancellationToken );
 		using WebSocket first = firstSocket;
-		var (secondSocket, _) = await ConnectAppHubAsync( application, "bob", cancellationToken );
+		_ = await StartSceneAsync( first, cancellationToken );
+		(WebSocket? secondSocket, string _) = await ConnectAppHubAsync( application, "bob", cancellationToken );
 		using WebSocket second = secondSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", "bob connected", cancellationToken );
-		var (thirdSocket, thirdId) = await ConnectAppHubAsync( application, "charlie", cancellationToken );
+		_ = await StartSceneAsync( second, cancellationToken );
+		AssertPlayers( await ReceiveSceneAsync( first, cancellationToken ), "alice", "bob" );
+		(WebSocket? thirdSocket, string _) = await ConnectAppHubAsync( application, "charlie", cancellationToken );
 		using WebSocket third = thirdSocket;
-		await AssertClientNotificationAsync( first, "ClientConnected", "charlie connected", cancellationToken );
-		await AssertClientNotificationAsync( second, "ClientConnected", "charlie connected", cancellationToken );
-		await AssertNoClientNotificationAsync( third, cancellationToken );
-		IHubContext<AppHub> hub = application.Services.GetRequiredService<IHubContext<AppHub>>();
-		await hub.Groups.RemoveFromGroupAsync( thirdId, "SystemNotification", cancellationToken );
+		AssertPlayers( await ReceiveSceneAsync( first, cancellationToken ), "alice", "bob", "charlie" );
+		AssertPlayers( await ReceiveSceneAsync( second, cancellationToken ), "alice", "bob", "charlie" );
 
 		const string emoticons = ":-)  :D\t;) :( :-p :O :/ :| :-| :'( <3";
 		const string emojis = "\U0001F642  \U0001F603\t\U0001F609 \U0001F641 \U0001F61B \U0001F62E \U0001F615 \U0001F610 \U0001F610 \U0001F622 \u2764\uFE0F";
@@ -135,35 +131,37 @@ public sealed class AppHubTests {
 		string message = prefix + emoticons;
 		string argument = JsonSerializer.Serialize( message );
 		await SendHubMessageAsync( first,
-			$$"""{"type":1,"invocationId":"chat","target":"SendChatMessage","arguments":[{{argument}}]}""",
+			$$"""{"type":1,"target":"SendChatMessage","arguments":[{{argument}}]}""",
 			cancellationToken );
 		await AssertChatMessageAsync( first, "alice", prefix + emojis, "normal", cancellationToken );
 		await AssertChatMessageAsync( second, "alice", prefix + emojis, "normal", cancellationToken );
-		JsonElement completion = await ReceiveHubMessageAsync( first, cancellationToken );
-		Assert.Multiple( () => {
-			Assert.That( completion.GetProperty( "type" ).GetInt32(), Is.EqualTo( 3 ) );
-			Assert.That( completion.GetProperty( "invocationId" ).GetString(), Is.EqualTo( "chat" ) );
-			Assert.That( completion.TryGetProperty( "error", out _ ), Is.False );
-		} );
-
-		ISystemNotificationGroup notifications = application.Services.GetRequiredService<ISystemNotificationGroup>();
-		await notifications.BroadcastChatMessageAsync( "Server announcement :)" );
+		IChatManager chat = application.Services.GetRequiredService<IChatManager>();
+		_ = chat.Add( "Server announcement :)" );
 		await AssertChatMessageAsync( first, null, "Server announcement :)", "normal", cancellationToken );
 		await AssertChatMessageAsync( second, null, "Server announcement :)", "normal", cancellationToken );
-		await notifications.BroadcastChatMessageAsync( "Important announcement", ChatMessageSeverity.Important );
+		_ = chat.Add( "Important announcement", ChatMessageSeverity.Important );
 		await AssertChatMessageAsync( first, null, "Important announcement", "important", cancellationToken );
 		await AssertChatMessageAsync( second, null, "Important announcement", "important", cancellationToken );
 		await AssertNoClientNotificationAsync( third, cancellationToken );
 	}
 
-	[TestCase( 1, ' ' )]
-	[TestCase( 501, 'a' )]
-	public async Task AppHub_RejectsInvalidChatWithoutBroadcasting( int length, char character ) {
-		await using DevelopmentApplication application = new DevelopmentApplication();
+	[TestCase( 1, ' ', LogLevel.Error )]
+	[TestCase( 501, 'a', LogLevel.Error )]
+	[TestCase( 1, 'a', LogLevel.Critical )]
+	public async Task AppHub_LogsChatFailureWithoutBroadcasting( int length, char character, LogLevel expectedLevel ) {
+		using ConnectionLogProvider logs = new ConnectionLogProvider();
+		await using DevelopmentApplication factory = new DevelopmentApplication();
+		await using WebApplicationFactory<AppHub> application = factory.WithWebHostBuilder( builder => {
+			_ = builder.ConfigureLogging( logging => logging.AddProvider( logs ) );
+			if( expectedLevel == LogLevel.Critical ) {
+				_ = builder.ConfigureServices( services => services.AddSingleton<IClientChatHandler, FailingChatHandler>() );
+			}
+		} );
 		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
 		CancellationToken cancellationToken = timeout.Token;
-		var (socket, _) = await ConnectAppHubAsync( application, "alice", cancellationToken );
+		(WebSocket? socket, string connectionId) = await ConnectAppHubAsync( application, "alice", cancellationToken );
 		using WebSocket client = socket;
+		_ = await StartSceneAsync( client, cancellationToken );
 
 		string message = JsonSerializer.Serialize( new string( character, length ) );
 		await SendHubMessageAsync( client,
@@ -173,30 +171,98 @@ public sealed class AppHubTests {
 		Assert.Multiple( () => {
 			Assert.That( completion.GetProperty( "type" ).GetInt32(), Is.EqualTo( 3 ) );
 			Assert.That( completion.GetProperty( "invocationId" ).GetString(), Is.EqualTo( "chat" ) );
-			Assert.That( completion.GetProperty( "error" ).GetString(), Does.Contain( "Chat messages must" ) );
+			Assert.That( completion.GetProperty( "error" ).GetString(), expectedLevel == LogLevel.Error
+				? Does.Contain( "Chat messages must" )
+				: Does.Not.Contain( "Internal chat failure." ) );
+			Assert.That( logs.Entries
+				.Where( entry => entry.Category == typeof( HubExceptionLoggingFilter ).FullName )
+				.Select( entry => (entry.Level, entry.Message) ).Single(),
+				Is.EqualTo( (expectedLevel, $"Hub operation SendChatMessage failed for connection {connectionId}.") ) );
 		} );
 		await AssertNoClientNotificationAsync( client, cancellationToken );
 	}
 
-	private static async Task AssertClientNotificationAsync(
-		WebSocket socket,
-		string eventName,
-		string message,
-		CancellationToken cancellationToken
-	) {
-		JsonElement notification = await ReceiveHubMessageAsync( socket, cancellationToken );
-		Assert.Multiple( () => {
-			Assert.That( notification.GetProperty( "type" ).GetInt32(), Is.EqualTo( 1 ) );
-			Assert.That( notification.GetProperty( "target" ).GetString(), Is.EqualTo( eventName ) );
-			Assert.That( notification.GetProperty( "arguments" ).GetArrayLength(), Is.EqualTo( 1 ) );
-			Assert.That( notification.GetProperty( "arguments" )[ 0 ].GetString(), Is.EqualTo( message ) );
-		} );
+	[Test]
+	public async Task AppHub_SnapshotsReflectPerConnectionVisibilityAndRemoval() {
+		await using DevelopmentApplication application = new DevelopmentApplication();
+		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
+		CancellationToken token = timeout.Token;
+		(WebSocket? firstSocket, string? firstId) = await ConnectAppHubAsync( application, "alice", token );
+		using WebSocket first = firstSocket;
+		(WebSocket? secondSocket, string? secondId) = await ConnectAppHubAsync( application, "bob", token );
+		using WebSocket second = secondSocket;
+		await AssertNoClientNotificationAsync( second, token );
+
+		ISceneState scene = application.Services.GetRequiredService<ISceneState>();
+		scene.Set( "door", "prop", new { Open = false } );
+		application.Services.GetRequiredService<ISceneNotifications>().Post( "private", "Only Alice", SceneAudience.Only( firstId ) );
+		string[] initialFirst = [ "door", "private" ];
+		string[] remainingFirst = [ "private" ];
+		string[] onlyDoor = [ "door" ];
+		Assert.That( SceneIds( await StartSceneAsync( first, token ) ), Is.EquivalentTo( initialFirst ) );
+		Assert.That( SceneIds( await StartSceneAsync( second, token ) ), Is.EqualTo( onlyDoor ) );
+
+		scene.Set( "door", "prop", new { Open = true }, SceneAudience.Only( secondId ) );
+		Assert.That( SceneIds( await ReceiveSceneAsync( first, token ) ), Is.EquivalentTo( remainingFirst ) );
+		JsonElement secondView = await ReceiveSceneAsync( second, token );
+		Assert.That( SceneIds( secondView ), Is.EqualTo( onlyDoor ) );
+		Assert.That( secondView.EnumerateArray().Single( item => item.GetProperty( "id" ).GetString() == "door" )
+			.GetProperty( "data" ).GetProperty( "open" ).GetBoolean(), Is.True );
+
+		scene.Remove( "door" );
+		Assert.That( SceneIds( await ReceiveSceneAsync( second, token ) ), Is.Empty );
+		await AssertNoClientNotificationAsync( first, token );
+
+		await first.CloseAsync( WebSocketCloseStatus.NormalClosure, "Reconnect", token );
+		AssertPlayers( await ReceiveSceneAsync( second, token ), "bob" );
+		await using IAsyncEnumerator<IReadOnlyList<SceneObject>> oldView = scene.WatchAsync( firstId, token ).GetAsyncEnumerator();
+		Assert.That( await oldView.MoveNextAsync(), Is.True );
+		Assert.That( oldView.Current.Select( item => item.Id ), Does.Not.Contain( "private" ) );
+		(WebSocket? reconnectedSocket, string _) = await ConnectAppHubAsync( application, "alice", token );
+		using WebSocket reconnected = reconnectedSocket;
+		JsonElement reconnectedView = await StartSceneAsync( reconnected, token );
+		AssertPlayers( reconnectedView, "alice", "bob" );
+		Assert.That( SceneIds( reconnectedView ), Is.Empty );
+	}
+
+	private static IEnumerable<string?> SceneIds( JsonElement snapshot ) {
+		return snapshot.EnumerateArray().Where( item => item.GetProperty( "kind" ).GetString() != "player" )
+			.Select( item => item.GetProperty( "id" ).GetString() );
+	}
+
+	private static void AssertPlayers( JsonElement snapshot, params string[] names ) {
+		Assert.That( Players( snapshot ).Select( item => item.GetProperty( "data" ).GetProperty( "name" ).GetString() ),
+			Is.EquivalentTo( names ) );
+	}
+
+	private static IEnumerable<JsonElement> Players( JsonElement snapshot ) {
+		return snapshot.EnumerateArray().Where( item => item.GetProperty( "kind" ).GetString() == "player" );
+	}
+
+	private static JsonElement FindPlayer( JsonElement snapshot, string name ) {
+		return Players( snapshot ).Single( item => item.GetProperty( "data" ).GetProperty( "name" ).GetString() == name );
+	}
+
+	private static string PlayerId( JsonElement snapshot, string name ) {
+		return FindPlayer( snapshot, name ).GetProperty( "id" ).GetString()!;
+	}
+
+	private static JsonElement PlayerData( JsonElement snapshot, string name ) {
+		return FindPlayer( snapshot, name ).GetProperty( "data" );
+	}
+
+	private sealed class FailingChatHandler : IClientChatHandler {
+		public void SendChatMessage( string message, string userName ) {
+			throw new InvalidOperationException( "Internal chat failure." );
+		}
 	}
 
 	private sealed class ConnectionLogProvider : ILoggerProvider {
 		public ConcurrentQueue<(string Category, LogLevel Level, string Message)> Entries { get; } = new();
 
-		public ILogger CreateLogger( string categoryName ) => new ConnectionLogger( categoryName, Entries );
+		public ILogger CreateLogger( string categoryName ) {
+			return new ConnectionLogger( categoryName, Entries );
+		}
 
 		public void Dispose() {
 		}
@@ -213,9 +279,13 @@ public sealed class AppHubTests {
 				_entries = entries;
 			}
 
-			public IDisposable? BeginScope<TState>( TState state ) where TState : notnull => null;
+			public IDisposable? BeginScope<TState>( TState state ) where TState : notnull {
+				return null;
+			}
 
-			public bool IsEnabled( LogLevel logLevel ) => true;
+			public bool IsEnabled( LogLevel logLevel ) {
+				return true;
+			}
 
 			public void Log<TState>(
 				LogLevel logLevel,

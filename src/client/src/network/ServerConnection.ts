@@ -1,5 +1,7 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from "@microsoft/signalr";
-import { isChatMessage } from "./ChatMessage.js";
+import type { ISubscription } from "@microsoft/signalr";
+import { isSceneObject } from "./SceneObject.js";
+import type { SceneObject } from "./SceneObject.js";
 import type { ServerConnectionCallbacks } from "./ServerConnectionCallbacks.js";
 import type { ServerConnectionState } from "./ServerConnectionState.js";
 
@@ -15,24 +17,12 @@ export class ServerConnection {
   private readonly callbacks: ServerConnectionCallbacks;
   private pingSession = 0;
   private pingTimer: number | undefined;
+  private sceneSubscription: ISubscription<unknown> | undefined;
 
   constructor(callbacks: ServerConnectionCallbacks) {
     this.callbacks = callbacks;
-    this.connection.on("ClientConnected", (message: string) => {
-      this.callbacks.onNotificationChanged(message);
-    });
-    this.connection.on("ClientDisconnected", (message: string) => {
-      this.callbacks.onNotificationChanged(message);
-    });
     this.connection.on("SlowDown", (retryAfterMs: number) => {
       this.callbacks.onNotificationChanged(`Too many requests. Try again in ${retryAfterMs} ms.`);
-    });
-    this.connection.on("ChatMessage", (payload: unknown) => {
-      if (isChatMessage(payload)) {
-        this.callbacks.onChatMessage(payload);
-      } else {
-        console.warn("Received an invalid chat message from WebGame.Server.");
-      }
     });
     this.connection.onreconnecting(() => {
       this.setState("reconnecting");
@@ -72,28 +62,62 @@ export class ServerConnection {
   }
 
   private setState(state: ServerConnectionState): void {
+    this.sceneSubscription?.dispose();
+    this.sceneSubscription = undefined;
     window.clearTimeout(this.pingTimer);
     const session = ++this.pingSession;
     this.callbacks.onStateChanged(state);
     if (state === "connected") {
-      void this.samplePing(session, []);
+      this.sceneSubscription = this.connection.stream<unknown>("WatchScene").subscribe({
+        next: snapshot => this.applyScene(snapshot),
+        complete: () => this.sceneStreamEnded(),
+        error: error => this.sceneStreamEnded(error),
+      });
+      void this.samplePing(session, [], null);
     }
   }
 
-  private async samplePing(session: number, samples: number[]): Promise<void> {
+  private applyScene(snapshot: unknown): void {
+    if (!Array.isArray(snapshot)) {
+      console.warn("Received an invalid scene snapshot from WebGame.Server.");
+      return;
+    }
+
+    const scene = new Map<string, SceneObject>();
+    const items: unknown[] = snapshot;
+    for (const item of items) {
+      if (!isSceneObject(item) || scene.has(item.id)) {
+        console.warn("Received an invalid or duplicate object in a scene snapshot.");
+        return;
+      }
+      scene.set(item.id, item);
+    }
+    this.callbacks.onSceneChanged(scene);
+  }
+
+  private sceneStreamEnded(error?: unknown): void {
+    if (this.connection.state === HubConnectionState.Connected) {
+      console.warn("The scene stream ended while connected.", error);
+      this.callbacks.onNotificationChanged("Live notifications are unavailable.");
+    }
+  }
+
+  private async samplePing(session: number, samples: number[], reportedPing: number | null): Promise<void> {
     const started = performance.now();
     try {
-      const reply = await this.connection.invoke<unknown>("Ping");
+      const reply = await this.connection.invoke<unknown>("Ping", reportedPing);
       if (session !== this.pingSession) return;
       if (reply === true) {
         samples.push(performance.now() - started);
         if (samples.length > PING_SAMPLE_COUNT) samples.shift();
-        this.callbacks.onAveragePingChanged(samples.reduce((sum, sample) => sum + sample, 0) / samples.length);
+        const average = samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
+        reportedPing = average <= 60_000 ? Math.round(average) : null;
+        this.callbacks.onAveragePingChanged(average);
       }
     } catch (error) {
       if (session !== this.pingSession) return;
       console.warn("Could not measure SignalR ping.", error);
     }
-    this.pingTimer = window.setTimeout(() => void this.samplePing(session, samples), PING_INTERVAL_MS);
+    this.pingTimer = window.setTimeout(() => void this.samplePing(session, samples, reportedPing), PING_INTERVAL_MS);
   }
 }

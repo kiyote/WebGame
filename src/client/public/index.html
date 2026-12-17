@@ -13,6 +13,12 @@
         <p role="status">Connecting...</p>
         <button type="button" hidden>Reconnect</button>
       </div>
+      <button id="player-roster-toggle" type="button" aria-label="Connected players"
+        aria-controls="player-roster" aria-expanded="false" hidden></button>
+      <section id="player-roster" aria-labelledby="player-roster-title" hidden>
+        <h2 id="player-roster-title">Connected players</h2>
+        <ul aria-label="Player names and estimated ping" tabindex="0"></ul>
+      </section>
     </main>
     <noscript>WebGame.Client requires JavaScript to render the game.</noscript>
   </body>

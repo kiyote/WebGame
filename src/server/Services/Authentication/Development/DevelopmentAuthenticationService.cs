@@ -6,18 +6,21 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace WebGame.Server.Services.Authentication.Development;
 
-internal sealed class DevelopmentAuthenticationService {
+internal sealed class DevelopmentAuthenticationService : IDevelopmentAuthenticationService {
 
 	private readonly DevelopmentAuthenticationOptions _options;
 	private readonly IFileSystem _fileSystem;
+	private readonly ILogger<DevelopmentAuthenticationService> _logger;
 	private readonly Lock _credentialsLock = new Lock();
 
 	public DevelopmentAuthenticationService(
 		DevelopmentAuthenticationOptions options,
-		IFileSystem fileSystem
+		IFileSystem fileSystem,
+		ILogger<DevelopmentAuthenticationService> logger
 	) {
 		_options = options;
 		_fileSystem = fileSystem;
+		_logger = logger;
 	}
 
 	public ClaimsPrincipal? Authenticate(
@@ -73,9 +76,8 @@ internal sealed class DevelopmentAuthenticationService {
 		string json;
 		try {
 			json = _fileSystem.File.ReadAllText( _options.CredentialsFile );
-		} catch( FileNotFoundException ) {
-			return [];
-		} catch( DirectoryNotFoundException ) {
+		} catch( IOException exception ) when( exception is FileNotFoundException or DirectoryNotFoundException ) {
+			_logger.MissingDevelopmentCredentials( exception );
 			return [];
 		}
 		return JsonSerializer.Deserialize<CredentialEntry[]>( json )
@@ -94,9 +96,9 @@ internal sealed class DevelopmentAuthenticationService {
 			Access = FileAccess.Write
 		};
 		if( OperatingSystem.IsWindows() ) {
-			_fileSystem.Directory.CreateDirectory( directory );
+			_ = _fileSystem.Directory.CreateDirectory( directory );
 		} else {
-			_fileSystem.Directory.CreateDirectory( directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute );
+			_ = _fileSystem.Directory.CreateDirectory( directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute );
 			options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 		}
 		try {

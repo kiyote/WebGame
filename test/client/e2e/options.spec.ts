@@ -1,24 +1,17 @@
 import { expect, test } from "@playwright/test";
-import type { WebSocketRoute } from "@playwright/test";
 import { canvasPixel } from "./support/canvas.js";
 import { chatInputPosition } from "./support/chat.js";
+import { routeNotifications } from "./support/notifications.js";
 import { signIn } from "./support/sign-in.js";
 
 test.use({ reducedMotion: "reduce" });
 
 test("opens Options, resizes chat text by 50 percent, and restores the saved size", async ({ page }) => {
-  let socket: WebSocketRoute | undefined;
-  await page.routeWebSocket("**/hubs/app?**", client => {
-    socket = client;
-    client.connectToServer();
-  });
+  const notifications = await routeNotifications(page);
   await signIn(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   const sendSampleMessage = (): void => {
-    if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
-    socket.send(JSON.stringify({
-      type: 1, target: "ChatMessage", arguments: [{ sender: null, message: "WWWWWWWWW" }],
-    }) + "\u001e");
+    notifications.send("chat", { sender: null, message: "WWWWWWWWW" });
   };
 
   const chatTextWidth = async (): Promise<number> => {
@@ -65,7 +58,6 @@ test("opens Options, resizes chat text by 50 percent, and restores the saved siz
   const largeWidth = await chatTextWidth();
   expect(largeWidth / defaultWidth).toBeLessThan(1.55);
 
-  socket = undefined;
   await page.reload();
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   sendSampleMessage();

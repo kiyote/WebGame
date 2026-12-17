@@ -4,13 +4,14 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using WebGame.Server.Hubs;
 using static WebGame.Server.Tests.TestSupport.AuthenticationTestClient;
 
 namespace WebGame.Server.Tests.TestSupport;
 
 internal static class HubTestClient {
-	private static readonly ConditionalWeakTable<WebSocket, Queue<JsonElement>> _pendingHubMessages = new();
+	private static readonly ConditionalWeakTable<WebSocket, Queue<JsonElement>> _pendingHubMessages = [];
 
 	internal static async Task<(WebSocket Socket, string ConnectionId)> ConnectAppHubAsync(
 		WebApplicationFactory<AppHub> application,
@@ -21,12 +22,12 @@ internal static class HubTestClient {
 		string cookie = await SignInAsync( client, userName, cancellationToken );
 		using HttpResponseMessage response = await client.PostAsync(
 			"/hubs/app/negotiate?negotiateVersion=1", content: null, cancellationToken );
-		response.EnsureSuccessStatusCode();
+		_ = response.EnsureSuccessStatusCode();
 		JsonElement negotiation = await response.Content.ReadFromJsonAsync<JsonElement>( cancellationToken );
 		string connectionId = negotiation.GetProperty( "connectionId" ).GetString()!;
 		string connectionToken = negotiation.GetProperty( "connectionToken" ).GetString()!;
 
-		var webSocketClient = application.Server.CreateWebSocketClient();
+		WebSocketClient webSocketClient = application.Server.CreateWebSocketClient();
 		webSocketClient.ConfigureRequest = request => request.Headers.Cookie = cookie;
 		WebSocket socket = await webSocketClient.ConnectAsync(
 			new Uri( $"wss://localhost/hubs/app?id={Uri.EscapeDataString( connectionToken )}" ), cancellationToken );
@@ -48,17 +49,31 @@ internal static class HubTestClient {
 		string severity,
 		CancellationToken cancellationToken
 	) {
-		JsonElement notification = await ReceiveHubMessageAsync( socket, cancellationToken );
-		JsonElement arguments = notification.GetProperty( "arguments" );
-		Assert.That( arguments.GetArrayLength(), Is.EqualTo( 1 ) );
-		JsonElement payload = arguments[ 0 ];
+		JsonElement snapshot = await ReceiveSceneAsync( socket, cancellationToken );
+		JsonElement chat = snapshot.EnumerateArray().Single( item => item.GetProperty( "id" ).GetString() == "chat" );
+		JsonElement messages = chat.GetProperty( "data" );
+		JsonElement payload = messages[ messages.GetArrayLength() - 1 ];
 		Assert.Multiple( () => {
-			Assert.That( notification.GetProperty( "type" ).GetInt32(), Is.EqualTo( 1 ) );
-			Assert.That( notification.GetProperty( "target" ).GetString(), Is.EqualTo( "ChatMessage" ) );
+			Assert.That( chat.GetProperty( "kind" ).GetString(), Is.EqualTo( "chat" ) );
 			Assert.That( payload.GetProperty( "sender" ).GetString(), Is.EqualTo( sender ) );
 			Assert.That( payload.GetProperty( "message" ).GetString(), Is.EqualTo( message ) );
 			Assert.That( payload.GetProperty( "severity" ).GetString(), Is.EqualTo( severity ) );
 		} );
+	}
+
+	internal static async Task<JsonElement> StartSceneAsync( WebSocket socket, CancellationToken cancellationToken ) {
+		await SendHubMessageAsync( socket,
+			"""{"type":4,"invocationId":"scene","target":"WatchScene","arguments":[]}""", cancellationToken );
+		return await ReceiveSceneAsync( socket, cancellationToken );
+	}
+
+	internal static async Task<JsonElement> ReceiveSceneAsync( WebSocket socket, CancellationToken cancellationToken ) {
+		JsonElement item = await ReceiveHubMessageAsync( socket, cancellationToken );
+		Assert.Multiple( () => {
+			Assert.That( item.GetProperty( "type" ).GetInt32(), Is.EqualTo( 2 ) );
+			Assert.That( item.GetProperty( "invocationId" ).GetString(), Is.EqualTo( "scene" ) );
+		} );
+		return item.GetProperty( "item" );
 	}
 
 	internal static async Task AssertNoClientNotificationAsync(

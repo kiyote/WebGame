@@ -6,7 +6,7 @@ import type { ServerConnectionState } from "../network/ServerConnectionState.js"
 import { ChatInput } from "./ChatInput.js";
 import { ChatTextSize, ChatWindowSize } from "./ClientOptions.js";
 
-const HISTORY_LIMIT = 100;
+const NO_NOTIFICATIONS = "No system notifications received.";
 const PANEL_WIDTH = 384;
 const PANEL_HEIGHT = 284;
 const PADDING = 12;
@@ -74,14 +74,15 @@ export class ChatPanel extends Container {
     y: 218,
   });
   private readonly status = new Text({
-    text: "No system notifications received.",
+    text: NO_NOTIFICATIONS,
     style: {
       fontFamily: "system-ui", fontSize: STATUS_FONT_SIZE, fill: "#d1d5db",
       wordWrap: true, breakWords: true, wordWrapWidth: HISTORY_WIDTH,
     },
   });
   private readonly send: (message: string) => Promise<void>;
-  private notification = "No system notifications received.";
+  private rows = new Map<string, { message: ChatMessage; view: Text }>();
+  private notification = NO_NOTIFICATIONS;
   private error: string | undefined;
   private connected = false;
   private sending = false;
@@ -184,32 +185,52 @@ export class ChatPanel extends Container {
     this.reflowHistory(item => { item.style.fontSize = fontSize; });
   }
 
-  setNotification(message: string): void {
-    this.notification = message;
+  setNotification(message: string | undefined): void {
+    this.notification = message ?? NO_NOTIFICATIONS;
     this.updateStatus();
     if (this.collapsed) this.drawBackground();
   }
 
-  addMessage({ sender, message, severity }: ChatMessage): void {
-    let scrollY = this.history.scrollY;
-    const followLatest = scrollY <= -this.historyScrollRange + 1;
-    const oldest = this.history.items.length === HISTORY_LIMIT ? this.history.items[0] : undefined;
-    if (oldest !== undefined) {
-      scrollY += oldest.height + ROW_GAP;
-      this.history.removeItem(0);
-      oldest.destroy();
+  setMessages(messages: readonly ChatMessage[]): void {
+    const ids = [...this.rows.keys()];
+    const unchanged = (message: ChatMessage, previous?: ChatMessage): boolean =>
+      previous?.message === message.message && previous.sender === message.sender && previous.severity === message.severity;
+    if (ids.length === messages.length &&
+      messages.every((message, index) => ids[index] === message.id && unchanged(message, this.rows.get(message.id)?.message))) return;
+
+    const offset = -this.history.scrollY;
+    const followLatest = offset >= this.historyScrollRange - 1;
+    const topIndex = this.history.items.findLastIndex(item => item.y <= offset);
+    const topId = ids[topIndex];
+    const topItem = this.history.items[topIndex];
+    const offsetFromItem = topItem === undefined ? 0 : offset - topItem.y;
+    const next = new Map<string, { message: ChatMessage; view: Text }>();
+    for (const message of messages) {
+      const current = this.rows.get(message.id);
+      next.set(message.id, current && unchanged(message, current.message)
+        ? current : { message, view: this.createMessageRow(message) });
     }
-    this.history.addItem(new Text({
+    this.history.removeItems();
+    for (const [id, row] of this.rows) {
+      if (next.get(id) !== row) row.view.destroy();
+    }
+    this.rows = next;
+    this.history.addItems([...next.values()].map(row => row.view));
+    const topRow = topId === undefined ? undefined : next.get(topId)?.view;
+    const anchor = topRow === undefined ? 0 : topRow.y + offsetFromItem;
+    this.history.scrollToPosition({ y: followLatest ? this.historyScrollRange : Math.min(this.historyScrollRange, anchor) });
+    this.updateScrollbar();
+  }
+
+  private createMessageRow({ sender, message, severity }: ChatMessage): Text {
+    return new Text({
       text: `${sender ?? "Server"}: ${message}`,
       style: {
         fontFamily: "system-ui", fontSize: CHAT_FONT_SIZE * this.fontScale,
         fill: sender === null && severity === "important" ? "#f87171" : "#f9fafb",
         wordWrap: true, breakWords: true, wordWrapWidth: this.history.width - HISTORY_LEFT_PADDING - HISTORY_RIGHT_PADDING,
       },
-    }));
-    const bottom = -this.historyScrollRange;
-    this.history.scrollToPosition({ y: -(followLatest ? bottom : Math.min(0, Math.max(bottom, scrollY))) });
-    this.updateScrollbar();
+    });
   }
 
   private toggleCollapsed(): void {

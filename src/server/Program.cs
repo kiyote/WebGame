@@ -1,31 +1,55 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR;
-using WebGame.Server.Groups;
 using WebGame.Server.Hubs;
+using WebGame.Server.Middleware;
+using WebGame.Server.Scene;
+using WebGame.Server.Scene.Chat;
+using WebGame.Server.Scene.Players;
 using WebGame.Server.Services.Authentication;
+using WebGame.Server.Services.Chat;
 
 namespace WebGame.Server;
 
 internal static class Program {
-	public static void Main(
-		string[] args
-	) {
+	public static void Main( string[] args ) {
+		try {
+			Run( args );
+		} catch( Exception exception ) when( exception is not HostAbortedException ) {
+			using ILoggerFactory logging = LoggerFactory.Create( builder => builder.AddConsole() );
+			logging.CreateLogger( typeof( Program ).ToString() ).UnhandledHostException( exception );
+			throw;
+		}
+	}
+
+	private static void Run( string[] args ) {
 		WebApplicationBuilder builder = WebApplication.CreateBuilder( args );
 		_ = builder.Services
 			.AddSingleton( TimeProvider.System )
+			.AddSingleton<RequestExceptionLoggingMiddleware>()
+			.AddSingleton<HubExceptionLoggingFilter>()
 			.AddSingleton<HubRateLimitFilter>()
-			.AddSignalR( options => options.AddFilter<HubRateLimitFilter>() );
+			.AddSignalR( options => {
+				options.AddFilter<HubExceptionLoggingFilter>();
+				options.AddFilter<HubRateLimitFilter>();
+			} );
 		_ = builder.Services
 			.AddRazorPages();
 
 		_ = builder.Services
-			.AddGroups()
+			.AddEmojiChatProcessor()
+			.AddSingleton<ISceneState, SceneState>()
+			.AddSingleton<ISceneNotifications, SceneNotifications>()
+			.AddSingleton<IChatManager, ChatManager>()
+			.AddSingleton<IClientChatHandler, ClientChatHandler>()
+			.AddSingleton<IPlayerManager, PlayerManager>()
 			.AddAuthentication(
 				builder.Configuration
 			);
 
 		WebApplication app = builder.Build();
-		_ = app.UseAuthentication()
+		_ = app.UseMiddleware<RequestExceptionLoggingMiddleware>()
+			.UseRouting()
+			.UseAuthentication()
 			.UseAuthorization()
 			.Use( async ( context, next ) => {
 				// Static-file middleware doesn't enforce endpoint authorization.

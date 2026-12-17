@@ -20,6 +20,67 @@ canvas {
   display: block;
 }
 
+#player-roster-toggle {
+  position: absolute;
+  z-index: 1;
+  inset: 16px 56px auto auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+#player-roster {
+  position: absolute;
+  z-index: 1;
+  inset: 52px 56px auto auto;
+  width: min(17rem, calc(100% - 68px));
+  box-sizing: border-box;
+  border: 1px solid #4b5563;
+  border-radius: 0.5rem;
+  background: #1f2937;
+  padding: 0.5rem;
+}
+
+#player-roster h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+#player-roster ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(18.75rem, calc(100dvh - 7rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+#player-roster li {
+  box-sizing: border-box;
+  height: 1.875rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 0.25rem;
+}
+
+#player-roster li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#player-roster li span:last-child {
+  color: #d1d5db;
+  white-space: nowrap;
+}
+
 #connection-screen:not([hidden]) {
   position: absolute;
   inset: 0;

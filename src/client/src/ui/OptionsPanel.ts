@@ -46,11 +46,13 @@ export class OptionsPanel extends Container {
   private readonly largeSize = optionButton("Large", 250, 118, 124);
   private readonly defaultWindowSize = optionButton("Default", 110, 202, 124);
   private readonly wideWindowSize = optionButton("Wide", 250, 202, 124);
+  private readonly onVisibilityChanged: (open: boolean) => void;
 
-  constructor(options: ClientOptions, onOpen: () => void) {
+  constructor(options: ClientOptions, onVisibilityChanged: (open: boolean) => void) {
     super();
+    this.onVisibilityChanged = onVisibilityChanged;
     this.gear.onPress.connect(() => {
-      onOpen();
+      this.onVisibilityChanged(true);
       this.modal.visible = true;
       window.addEventListener("keydown", this.onKeyDown);
     });
@@ -114,6 +116,7 @@ export class OptionsPanel extends Container {
 
   private close(): void {
     this.modal.visible = false;
+    this.onVisibilityChanged(false);
     window.removeEventListener("keydown", this.onKeyDown);
   }
 }

@@ -81,7 +81,10 @@ public sealed class SignUpModelTests {
 		private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory( "webgame-signup-" );
 		private readonly string _credentialsDirectory;
 
-		public SignUpCredentials( bool useMissingDirectory = false ) {
+		public SignUpCredentials() : this( useMissingDirectory: false ) {
+		}
+
+		public SignUpCredentials( bool useMissingDirectory ) {
 			_credentialsDirectory = useMissingDirectory
 				? System.IO.Path.Combine( _directory.FullName, "authentication" )
 				: _directory.FullName;

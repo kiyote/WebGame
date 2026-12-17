@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { Page, WebSocketRoute } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { canvasPixel } from "./support/canvas.js";
 import { chatInputPosition } from "./support/chat.js";
+import { routeNotifications } from "./support/notifications.js";
 import { signIn } from "./support/sign-in.js";
 
 test.use({ reducedMotion: "reduce" });
@@ -15,38 +16,25 @@ function captureHistory(page: Page): Promise<Buffer> {
 }
 
 test("shows the latest system notification without changing connection status", async ({ page }) => {
+  const notifications = await routeNotifications(page);
   await signIn(page);
   const canvas = page.locator("canvas");
 
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
   const initial = await page.screenshot({ clip: chatStatusClip });
 
-  const otherPage = await page.context().newPage();
-  let otherServer: WebSocketRoute | undefined;
-  await otherPage.routeWebSocket("**/hubs/app?**", client => {
-    otherServer = client.connectToServer();
-  });
-  await otherPage.goto("/");
-  await expect.poll(() => canvasPixel(otherPage, 18, 365)).toEqual([31, 41, 55, 255]);
+  notifications.send("notification", { message: "System announcement." });
   await expect.poll(async () => (await page.screenshot({ clip: chatStatusClip })).equals(initial)).toBe(false);
-  expect((await otherPage.screenshot({ clip: chatStatusClip })).equals(initial)).toBe(true);
   await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
 
   const connected = await page.screenshot({ clip: chatStatusClip });
-  if (otherServer === undefined) throw new Error("The second client did not establish a WebSocket connection.");
-  await otherServer.close({ code: 1000, reason: "Test disconnect" });
-  await otherPage.close();
-  await page.bringToFront();
+  notifications.clear();
   await expect.poll(async () => (await page.screenshot({ clip: chatStatusClip })).equals(connected)).toBe(false);
   await expect(canvas).toHaveAttribute("aria-description", /^Connected to WebGame\.Server\./);
 });
 
 test("collapses chat to live notifications and restores history and the draft", async ({ page }) => {
-  let socket: WebSocketRoute | undefined;
-  await page.routeWebSocket("**/hubs/app?**", client => {
-    socket = client;
-    client.connectToServer();
-  });
+  const notifications = await routeNotifications(page);
   await signIn(page);
   const canvas = page.locator("canvas");
   const input = page.getByRole("textbox", { name: "Chat message" });
@@ -69,13 +57,8 @@ test("collapses chat to live notifications and restores history and the draft", 
   await canvas.click({ position: chatInputPosition });
   await expect(input).toHaveCount(0);
 
-  if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
-  socket.send(JSON.stringify({
-    type: 1, target: "ClientConnected", arguments: ["Another player connected."],
-  }) + "\u001e");
-  socket.send(JSON.stringify({
-    type: 1, target: "ChatMessage", arguments: [{ sender: null, message: "Received while collapsed" }],
-  }) + "\u001e");
+  notifications.send("notification", { message: "Another player connected." });
+  notifications.send("chat", { sender: null, message: "Received while collapsed" });
   await expect.poll(async () => (await page.screenshot({ clip: chatStatusClip })).equals(notification)).toBe(false);
 
   await canvas.click({ position: { x: 28, y: 564 } });
@@ -136,18 +119,12 @@ test("sends chat to both clients and keeps focus in the fixed-width input", asyn
 });
 
 test("renders only important system chat in red", async ({ page }) => {
-  let socket: WebSocketRoute | undefined;
-  await page.routeWebSocket("**/hubs/app?**", client => {
-    socket = client;
-    client.connectToServer();
-  });
+  const notifications = await routeNotifications(page);
   await signIn(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
-  if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
-
-  const hasRedChatText = async (): Promise<boolean> => {
+  const hasChatTextColor = async (color: "red" | "white"): Promise<boolean> => {
     const image = await captureHistory(page);
-    return page.evaluate(async base64 => {
+    return page.evaluate(async ({ base64, color }) => {
       const bytes = Uint8Array.fromBase64(base64);
       const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
       const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
@@ -155,47 +132,39 @@ test("renders only important system chat in red", async ({ page }) => {
       context.drawImage(bitmap, 0, 0);
       const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
       bitmap.close();
-      return data.some((red, index) => index % 4 === 0 && red === 248 && data[index + 1] === 113 && data[index + 2] === 113);
-    }, image.toString("base64"));
+      const [red, green, blue] = color === "red" ? [248, 113, 113] : [249, 250, 251];
+      return data.some((channel, index) => index % 4 === 0 && channel === red && data[index + 1] === green && data[index + 2] === blue);
+    }, { base64: image.toString("base64"), color });
   };
   for (const payload of [
     { sender: null, message: "Normal announcement", severity: "normal" },
     { sender: "test-player", message: "Player message", severity: "important" },
   ]) {
     const before = await captureHistory(page);
-    socket.send(JSON.stringify({ type: 1, target: "ChatMessage", arguments: [payload] }) + "\u001e");
+    notifications.send("chat", payload);
     await expect.poll(async () => (await captureHistory(page)).equals(before)).toBe(false);
-    expect(await hasRedChatText()).toBe(false);
+    expect(await hasChatTextColor("red")).toBe(false);
   }
 
-  socket.send(JSON.stringify({
-    type: 1,
-    target: "ChatMessage",
-    arguments: [{ sender: null, message: "Important announcement", severity: "important" }],
-  }) + "\u001e");
-  await expect.poll(hasRedChatText).toBe(true);
+  notifications.send("chat", { sender: null, message: "Important announcement", severity: "important" });
+  await expect.poll(() => hasChatTextColor("red")).toBe(true);
+  expect(await hasChatTextColor("white")).toBe(true);
+  const beforeEdit = await captureHistory(page);
+  notifications.updateLastChat("Revised");
+  await expect.poll(async () => (await captureHistory(page)).equals(beforeEdit)).toBe(false);
+  expect(await hasChatTextColor("red")).toBe(true);
+  notifications.clear();
+  await expect.poll(async () => (await hasChatTextColor("red")) || (await hasChatTextColor("white"))).toBe(false);
 });
 
-test("keeps only the latest 100 chat messages and scrolls to the latest", async ({ page }) => {
-  let socket: WebSocketRoute | undefined;
-  await page.routeWebSocket("**/hubs/app?**", client => {
-    socket = client;
-    client.connectToServer();
-  });
+test("renders a 200-message history and keeps the scroll position as it changes", async ({ page }) => {
+  const notifications = await routeNotifications(page);
   await signIn(page);
   await expect.poll(() => canvasPixel(page, 18, 365)).toEqual([31, 41, 55, 255]);
-  if (socket === undefined) throw new Error("SignalR did not establish a WebSocket connection.");
 
-  const sendAnnouncement = (client: WebSocketRoute, sequence: number): void => {
-    client.send(JSON.stringify({
-      type: 1,
-      target: "ChatMessage",
-      arguments: [{ sender: null, message: `Announcement ${sequence}`, sequence }],
-    }) + "\u001e");
-  };
+  const announcement = (sequence: number) => ({ sender: null, message: `Announcement ${sequence}` });
   const emptyHistory = await captureHistory(page);
-  sendAnnouncement(socket, 1);
-  sendAnnouncement(socket, 2);
+  notifications.appendChat([announcement(1), announcement(2)]);
   await expect.poll(async () => (await captureHistory(page)).equals(emptyHistory)).toBe(false);
   const firstRows = { x: 30, y: 356, width: 260, height: 36 };
   const oldest = await page.screenshot({ clip: firstRows });
@@ -206,10 +175,8 @@ test("keeps only the latest 100 chat messages and scrolls to the latest", async 
   expect(await canvasPixel(page, scrollbarX, topThumbY)).toEqual([17, 24, 39, 255]);
 
   const initialStatus = await page.screenshot({ clip: chatStatusClip });
-  for (let sequence = 3; sequence <= 99; sequence++) {
-    sendAnnouncement(socket, sequence);
-  }
-  socket.send('{"type":1,"target":"SlowDown","arguments":[999]}\u001e');
+  notifications.appendChat(Array.from({ length: 197 }, (_, index) => announcement(index + 3)));
+  notifications.sendEvent("SlowDown", 999);
   await expect.poll(async () => (await page.screenshot({ clip: chatStatusClip })).equals(initialStatus)).toBe(false);
   await expect.poll(() => canvasPixel(page, scrollbarX, bottomThumbY)).toEqual(thumbColor);
   const latest = await page.screenshot({ clip: firstRows });
@@ -232,10 +199,10 @@ test("keeps only the latest 100 chat messages and scrolls to the latest", async 
   await expect.poll(async () => (await page.screenshot({ clip: firstRows })).equals(oldest)).toBe(true);
 
   const status = await page.screenshot({ clip: chatStatusClip });
-  sendAnnouncement(socket, 100);
-  socket.send('{"type":1,"target":"SlowDown","arguments":[1000]}\u001e');
+  notifications.appendChat([announcement(200)]);
+  notifications.sendEvent("SlowDown", 1000);
   await expect.poll(async () => (await page.screenshot({ clip: chatStatusClip })).equals(status)).toBe(false);
   expect((await page.screenshot({ clip: firstRows })).equals(oldest)).toBe(true);
-  sendAnnouncement(socket, 101);
+  notifications.appendChat([announcement(201)]);
   await expect.poll(async () => (await page.screenshot({ clip: firstRows })).equals(oldest)).toBe(false);
 });

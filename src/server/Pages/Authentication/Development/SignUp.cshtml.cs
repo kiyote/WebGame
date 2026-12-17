@@ -12,10 +12,10 @@ namespace WebGame.Server.Pages.Authentication.Development;
 [RequireHttps]
 internal sealed class SignUpModel : PageModel {
 
-	private readonly DevelopmentAuthenticationService _authentication;
+	private readonly IDevelopmentAuthenticationService _authentication;
 
 	public SignUpModel(
-		DevelopmentAuthenticationService authentication
+		IDevelopmentAuthenticationService authentication
 	) {
 		_authentication = authentication;
 	}

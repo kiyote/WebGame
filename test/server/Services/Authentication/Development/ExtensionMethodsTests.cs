@@ -64,6 +64,8 @@ public sealed class ExtensionMethodsTests {
 	private sealed class TestTimeProvider : TimeProvider {
 		public DateTimeOffset UtcNow { get; set; } = new DateTimeOffset( 2026, 1, 1, 0, 0, 0, TimeSpan.Zero );
 
-		public override DateTimeOffset GetUtcNow() => UtcNow;
+		public override DateTimeOffset GetUtcNow() {
+			return UtcNow;
+		}
 	}
 }

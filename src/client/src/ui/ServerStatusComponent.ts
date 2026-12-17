@@ -1,4 +1,4 @@
-import { Container, Graphics, Rectangle, Text } from "pixi.js";
+import { Container, Graphics, Text } from "pixi.js";
 import type { ServerConnectionState } from "../network/ServerConnectionState.js";
 
 const STATUS_TEXT: Record<ServerConnectionState, string> = {
@@ -31,19 +31,15 @@ export class ServerStatusComponent extends Container {
 
   constructor() {
     super({ label: "Server status" });
-    this.eventMode = "static";
-    this.hitArea = new Rectangle(-16, -16, 32, 32);
     this.tooltip.addChild(this.tooltipBackground, this.tooltipText);
     this.addChild(this.dot, this.unplugged, this.tooltip);
     this.dot.tint = "#f87171";
     this.unplugged.visible = false;
-    this.on("pointerenter", () => {
-      this.tooltip.visible = true;
-      this.updateTooltip();
-    });
-    this.on("pointerleave", () => {
-      this.tooltip.visible = false;
-    });
+  }
+
+  setTooltipVisible(visible: boolean): void {
+    this.tooltip.visible = visible;
+    this.updateTooltip();
   }
 
   layout(screenWidth: number): void {
@@ -52,6 +48,7 @@ export class ServerStatusComponent extends Container {
 
   setConnectionState(state: ServerConnectionState): void {
     this.state = state;
+    this.tooltip.visible = false;
     this.averagePing = undefined;
     this.dot.tint = state === "connected" ? "#4ade80" : "#f87171";
     this.dot.visible = state !== "reconnecting";
