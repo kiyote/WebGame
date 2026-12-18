@@ -3,12 +3,14 @@ import type { Texture, Ticker } from "pixi.js";
 import "pixi.js/events";
 import type { Player } from "../network/Player.js";
 import type { ServerConnectionState } from "../network/ServerConnectionState.js";
+import type { ShipBlueprint } from "../network/ShipBlueprint.js";
 import type { ChatPanel } from "./ChatPanel.js";
 import { ChatTextSize } from "./ClientOptions.js";
 import type { ClientOptions } from "./ClientOptions.js";
 import { OptionsPanel } from "./OptionsPanel.js";
 import { PlayerRoster } from "./PlayerRoster.js";
 import { ServerStatusComponent } from "./ServerStatusComponent.js";
+import { ShipBlueprintLayer } from "./ShipBlueprintLayer.js";
 import { StarfieldLayer } from "./StarfieldLayer.js";
 import { UIScreen } from "./UIScreen.js";
 
@@ -22,12 +24,15 @@ export class GameScreen {
   private readonly serverStatus = new ServerStatusComponent();
   private readonly optionsPanel: OptionsPanel;
   private readonly playerRoster: PlayerRoster;
+  private readonly blueprintLayer: ShipBlueprintLayer;
 
   private constructor(
     host: HTMLElement, app: Application, starfieldLayer: StarfieldLayer, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions,
+    blueprintLayer: ShipBlueprintLayer,
   ) {
     this.app = app;
     this.starfieldLayer = starfieldLayer;
+    this.blueprintLayer = blueprintLayer;
     this.chat = chat;
     const textSize = options.getChatTextSize();
     if (textSize !== ChatTextSize.Default) chat.setTextSize(textSize);
@@ -47,6 +52,7 @@ export class GameScreen {
     });
     this.uiScreen = uiScreen;
     this.gameLayer.label = "Game components";
+    this.gameLayer.addChild(this.blueprintLayer);
     this.uiLayer.label = "UI components";
     this.uiLayer.addChild(this.uiScreen, this.chat, this.serverStatus, this.optionsPanel);
     this.app.stage.addChild(this.starfieldLayer, this.gameLayer, this.uiLayer);
@@ -56,7 +62,10 @@ export class GameScreen {
   }
 
   static async create(host: HTMLElement, uiScreen: UIScreen, chat: ChatPanel, options: ClientOptions): Promise<GameScreen> {
-    const starTexture = await Assets.load<Texture>("/images/star.svg");
+    const [starTexture, blueprintLayer] = await Promise.all([
+      Assets.load<Texture>("/images/star.svg"),
+      ShipBlueprintLayer.create(),
+    ]);
     const app = new Application();
 
     await app.init({
@@ -71,7 +80,7 @@ export class GameScreen {
     app.canvas.setAttribute("aria-description", "Not connected to WebGame.Server.");
     host.appendChild(app.canvas);
 
-    return new GameScreen(host, app, new StarfieldLayer(starTexture), uiScreen, chat, options);
+    return new GameScreen(host, app, new StarfieldLayer(starTexture), uiScreen, chat, options, blueprintLayer);
   }
 
   setConnectionState(state: ServerConnectionState): void {
@@ -89,8 +98,13 @@ export class GameScreen {
     this.playerRoster.setPlayers(players);
   }
 
+  setBlueprints(blueprints: ReadonlyMap<string, ShipBlueprint>): void {
+    this.blueprintLayer.setBlueprints(blueprints);
+  }
+
   private readonly layout = (): void => {
     this.starfieldLayer.layout(this.app.screen.width, this.app.screen.height);
+    this.blueprintLayer.layout(this.app.screen.width, this.app.screen.height);
     this.uiScreen.layout(this.app.screen.width, this.app.screen.height);
     this.chat.layout(this.app.screen.width, this.app.screen.height);
     this.serverStatus.layout(this.app.screen.width);

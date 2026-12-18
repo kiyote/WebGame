@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.SignalR;
 using WebGame.Server.Hubs;
 using WebGame.Server.Middleware;
 using WebGame.Server.Scene;
+using WebGame.Server.Scene.Blueprints;
 using WebGame.Server.Scene.Chat;
 using WebGame.Server.Scene.Players;
 using WebGame.Server.Services.Authentication;
+using WebGame.Server.Services.BlueprintLoader;
 using WebGame.Server.Services.Chat;
 
 namespace WebGame.Server;
@@ -37,7 +39,9 @@ internal static class Program {
 
 		_ = builder.Services
 			.AddEmojiChatProcessor()
+			.AddBlueprintLoader()
 			.AddSingleton<ISceneState, SceneState>()
+			.AddSingleton<IShipBlueprintManager, ShipBlueprintManager>()
 			.AddSingleton<ISceneNotifications, SceneNotifications>()
 			.AddSingleton<IChatManager, ChatManager>()
 			.AddSingleton<IClientChatHandler, ClientChatHandler>()
@@ -47,6 +51,11 @@ internal static class Program {
 			);
 
 		WebApplication app = builder.Build();
+		if( app.Environment.IsDevelopment() ) {
+			string path = Path.Combine( AppContext.BaseDirectory, "Assets", "Blueprints", "demo.json" );
+			BlueprintDefinition demo = app.Services.GetRequiredService<IBlueprintLoader>().Load( path );
+			app.Services.GetRequiredService<IShipBlueprintManager>().Attach( demo.Id, demo.Blueprint );
+		}
 		_ = app.UseMiddleware<RequestExceptionLoggingMiddleware>()
 			.UseRouting()
 			.UseAuthentication()

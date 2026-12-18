@@ -14,5 +14,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\game\WebGame.Game.csproj" />
+    <Content Update="Assets\Blueprints\**\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

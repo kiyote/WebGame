@@ -17,6 +17,38 @@ using static WebGame.Server.Tests.TestSupport.HubTestClient;
 namespace WebGame.Server.Tests.Hubs;
 
 public sealed class AppHubTests {
+	private const string DemoBlueprintId = "shipBlueprint:demo";
+
+	[Test]
+	public async Task AppHub_StreamsDemoBlueprintWithFloorsAndUniqueSharedEdges() {
+		await using DevelopmentApplication application = new DevelopmentApplication();
+		using CancellationTokenSource timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 10 ) );
+		(WebSocket socket, _) = await ConnectAppHubAsync( application, "alice", timeout.Token );
+		using( socket ) {
+			JsonElement scene = await StartSceneAsync( socket, timeout.Token );
+			JsonElement blueprint = scene.EnumerateArray()
+				.Single( item => item.GetProperty( "kind" ).GetString() == "shipBlueprint" );
+			JsonElement data = blueprint.GetProperty( "data" );
+			Assert.Multiple( () => {
+				Assert.That( blueprint.GetProperty( "id" ).GetString(), Is.EqualTo( DemoBlueprintId ) );
+				Assert.That( data.GetProperty( "width" ).GetInt32(), Is.EqualTo( 3 ) );
+				Assert.That( data.GetProperty( "height" ).GetInt32(), Is.EqualTo( 3 ) );
+				Assert.That( data.GetProperty( "style" ).GetString(), Is.EqualTo( "03" ) );
+				Assert.That( ReadGridPoints( data, "floors" ),
+					Is.EquivalentTo( new[] { (0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2) } ) );
+				Assert.That( ReadGridPoints( data, "verticalWalls" ),
+					Is.EquivalentTo( new[] { (0, 0), (0, 1), (0, 2), (3, 0), (3, 1), (3, 2), (1, 1), (2, 1) } ) );
+				Assert.That( ReadGridPoints( data, "horizontalWalls" ),
+					Is.EquivalentTo( new[] { (0, 0), (1, 0), (2, 0), (0, 3), (1, 3), (2, 3), (1, 1), (1, 2) } ) );
+			} );
+		}
+	}
+
+	private static IEnumerable<(int Column, int Row)> ReadGridPoints( JsonElement data, string property ) {
+		return data.GetProperty( property ).EnumerateArray().Select( point =>
+			(point.GetProperty( "column" ).GetInt32(), point.GetProperty( "row" ).GetInt32()) );
+	}
+
 	[Test]
 	public async Task AppHub_RejectsUnauthenticatedNegotiation() {
 		await using WebApplicationFactory<AppHub> application = new WebApplicationFactory<AppHub>();
@@ -196,21 +228,22 @@ public sealed class AppHubTests {
 		ISceneState scene = application.Services.GetRequiredService<ISceneState>();
 		scene.Set( "door", "prop", new { Open = false } );
 		application.Services.GetRequiredService<ISceneNotifications>().Post( "private", "Only Alice", SceneAudience.Only( firstId ) );
-		string[] initialFirst = [ "door", "private" ];
-		string[] remainingFirst = [ "private" ];
-		string[] onlyDoor = [ "door" ];
+		string[] initialFirst = [ DemoBlueprintId, "door", "private" ];
+		string[] remainingFirst = [ DemoBlueprintId, "private" ];
+		string[] withDoor = [ DemoBlueprintId, "door" ];
+		string[] onlyBlueprint = [ DemoBlueprintId ];
 		Assert.That( SceneIds( await StartSceneAsync( first, token ) ), Is.EquivalentTo( initialFirst ) );
-		Assert.That( SceneIds( await StartSceneAsync( second, token ) ), Is.EqualTo( onlyDoor ) );
+		Assert.That( SceneIds( await StartSceneAsync( second, token ) ), Is.EquivalentTo( withDoor ) );
 
 		scene.Set( "door", "prop", new { Open = true }, SceneAudience.Only( secondId ) );
 		Assert.That( SceneIds( await ReceiveSceneAsync( first, token ) ), Is.EquivalentTo( remainingFirst ) );
 		JsonElement secondView = await ReceiveSceneAsync( second, token );
-		Assert.That( SceneIds( secondView ), Is.EqualTo( onlyDoor ) );
+		Assert.That( SceneIds( secondView ), Is.EquivalentTo( withDoor ) );
 		Assert.That( secondView.EnumerateArray().Single( item => item.GetProperty( "id" ).GetString() == "door" )
 			.GetProperty( "data" ).GetProperty( "open" ).GetBoolean(), Is.True );
 
 		scene.Remove( "door" );
-		Assert.That( SceneIds( await ReceiveSceneAsync( second, token ) ), Is.Empty );
+		Assert.That( SceneIds( await ReceiveSceneAsync( second, token ) ), Is.EqualTo( onlyBlueprint ) );
 		await AssertNoClientNotificationAsync( first, token );
 
 		await first.CloseAsync( WebSocketCloseStatus.NormalClosure, "Reconnect", token );
@@ -222,7 +255,7 @@ public sealed class AppHubTests {
 		using WebSocket reconnected = reconnectedSocket;
 		JsonElement reconnectedView = await StartSceneAsync( reconnected, token );
 		AssertPlayers( reconnectedView, "alice", "bob" );
-		Assert.That( SceneIds( reconnectedView ), Is.Empty );
+		Assert.That( SceneIds( reconnectedView ), Is.EqualTo( onlyBlueprint ) );
 	}
 
 	private static IEnumerable<string?> SceneIds( JsonElement snapshot ) {

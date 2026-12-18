@@ -2,6 +2,8 @@ import { isChatMessage } from "./network/ChatMessage.js";
 import { isPlayer } from "./network/Player.js";
 import type { Player } from "./network/Player.js";
 import { ServerConnection } from "./network/ServerConnection.js";
+import { isShipBlueprint } from "./network/ShipBlueprint.js";
+import type { ShipBlueprint } from "./network/ShipBlueprint.js";
 import { ChatPanel } from "./ui/ChatPanel.js";
 import { ClientOptions } from "./ui/ClientOptions.js";
 import { GameScreen } from "./ui/GameScreen.js";
@@ -40,12 +42,18 @@ try {
     onNotificationChanged: (message) => chat.setNotification(message),
     onSceneChanged: scene => {
       const players: Player[] = [];
+      const blueprints = new Map<string, ShipBlueprint>();
       for (const item of scene.values()) {
-        if (item.kind !== "player") continue;
-        if (isPlayer(item.data)) players.push(item.data);
-        else console.warn("Received an invalid player in the scene.");
+        if (item.kind === "player") {
+          if (isPlayer(item.data)) players.push(item.data);
+          else console.warn("Received an invalid player in the scene.");
+        } else if (item.kind === "shipBlueprint") {
+          if (isShipBlueprint(item.data)) blueprints.set(item.id, item.data);
+          else console.warn("Received an invalid ship blueprint in the scene.");
+        }
       }
       gameScreen.setPlayers(players);
+      gameScreen.setBlueprints(blueprints);
 
       const notice = [...scene.values()].findLast(item => item.kind === "notification")?.data;
       const message = typeof notice === "object" && notice !== null && "message" in notice

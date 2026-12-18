@@ -1,0 +1,22 @@
+[
+  {"file": "01-vertical.png", "style": "01", "orientation": "vertical", "offsetX": -2, "offsetY": -12},
+  {"file": "01-horizontal.png", "style": "01", "orientation": "horizontal", "offsetX": -12, "offsetY": -2},
+  {"file": "02-vertical.png", "style": "02", "orientation": "vertical", "offsetX": -2, "offsetY": -12},
+  {"file": "02-horizontal.png", "style": "02", "orientation": "horizontal", "offsetX": -12, "offsetY": -2},
+  {"file": "03-vertical.png", "style": "03", "orientation": "vertical", "offsetX": -2, "offsetY": -12},
+  {"file": "03-horizontal.png", "style": "03", "orientation": "horizontal", "offsetX": -12, "offsetY": -2},
+  {"file": "04-vertical.png", "style": "04", "orientation": "vertical", "offsetX": -2, "offsetY": -12},
+  {"file": "04-horizontal.png", "style": "04", "orientation": "horizontal", "offsetX": -12, "offsetY": -2},
+  {"file": "01-corner.png", "style": "01", "junctionMask": 3, "offsetX": -2, "offsetY": -2},
+  {"file": "01-tee.png", "style": "01", "junctionMask": 11, "offsetX": -2, "offsetY": -2},
+  {"file": "01-cross.png", "style": "01", "junctionMask": 15, "offsetX": -2, "offsetY": -2},
+  {"file": "02-corner.png", "style": "02", "junctionMask": 3, "offsetX": -2, "offsetY": -2},
+  {"file": "02-tee.png", "style": "02", "junctionMask": 11, "offsetX": -2, "offsetY": -2},
+  {"file": "02-cross.png", "style": "02", "junctionMask": 15, "offsetX": -2, "offsetY": -2},
+  {"file": "03-corner.png", "style": "03", "junctionMask": 3, "offsetX": -2, "offsetY": -2},
+  {"file": "03-tee.png", "style": "03", "junctionMask": 11, "offsetX": -2, "offsetY": -2},
+  {"file": "03-cross.png", "style": "03", "junctionMask": 15, "offsetX": -2, "offsetY": -2},
+  {"file": "04-corner.png", "style": "04", "junctionMask": 3, "offsetX": -2, "offsetY": -2},
+  {"file": "04-tee.png", "style": "04", "junctionMask": 11, "offsetX": -2, "offsetY": -2},
+  {"file": "04-cross.png", "style": "04", "junctionMask": 15, "offsetX": -2, "offsetY": -2}
+]

@@ -4,6 +4,7 @@ export async function routeNotifications(page: Page): Promise<{
   send: (kind: "chat" | "notification", payload: object) => void;
   appendChat: (payloads: readonly object[]) => void;
   setPlayers: (payloads: readonly object[]) => void;
+  setBlueprint: (data: object) => void;
   updateLastChat: (message: string) => void;
   clear: () => void;
   sendEvent: (target: string, ...args: unknown[]) => void;
@@ -74,6 +75,11 @@ export async function routeNotifications(page: Page): Promise<{
         const id = `player:${index}`;
         scene.set(id, { id, kind: "player", data });
       });
+      sendScene();
+    },
+    setBlueprint(data) {
+      const id = "shipBlueprint:test";
+      scene.set(id, { id, kind: "shipBlueprint", data });
       sendScene();
     },
     updateLastChat(message) {
